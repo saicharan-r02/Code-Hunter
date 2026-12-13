@@ -1,0 +1,255 @@
+import { useEffect, useState } from "react";
+import { get } from "./api.js";
+
+export const KINDS = {
+  "unused-import": { one: "unused import", many: "unused imports", shape: "square" },
+  "unused-variable": { one: "unused variable", many: "unused variables", shape: "circle" },
+  "dead-function": { one: "dead function", many: "dead functions", shape: "diamond" },
+  duplicate: { one: "duplicate", many: "duplicates", shape: "pair" },
+  similar: { one: "similar pair", many: "similar pairs", shape: "triangle" },
+};
+
+// Each kind has its own shape as well as its own colour, so the list reads without relying on colour alone.
+export function Mark({ kind }) {
+  const shape = (KINDS[kind] || {}).shape || "circle";
+  return (
+    <svg className={`mark mark-${kind}`} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+      {shape === "square" && <rect x="2.5" y="2.5" width="9" height="9" rx="1.5" />}
+      {shape === "circle" && <circle cx="7" cy="7" r="4.6" />}
+      {shape === "diamond" && <path d="M7 1.8 12.2 7 7 12.2 1.8 7Z" />}
+      {shape === "triangle" && <path d="M7 2 12.4 11.6H1.6Z" />}
+      {shape === "pair" && (<><rect x="1.8" y="1.8" width="7" height="7" rx="1.2" /><rect x="5.2" y="5.2" width="7" height="7" rx="1.2" /></>)}
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------- source code, fetched once per file and run
+const cache = new Map();
+
+export function useSource(run, path) {
+  const key = `${run}\n${path}`;
+  const [state, setState] = useState(() => cache.get(key) || { loading: true });
+  useEffect(() => {
+    let live = true;
+    if (cache.has(key)) { setState(cache.get(key)); return undefined; }
+    setState({ loading: true });
+    get(`/api/runs/${run}/source?path=${encodeURIComponent(path)}`)
+      .then((d) => { const v = { lines: d.text.split("\n") }; cache.set(key, v); if (live) setState(v); })
+      .catch((e) => { if (live) setState({ error: e.message }); });
+    return () => { live = false; };
+  }, [key, run, path]);
+  return state;
+}
+
+export function CodeBlock({ run, path, from, to, mark, context = 0, kind }) {
+  const src = useSource(run, path);
+  if (src.loading) return <pre className="code code-note">Loading {path}</pre>;
+  if (src.error) return <pre className="code code-note">{src.error}</pre>;
+  const first = Math.max(1, from - context);
+  const last = Math.min(src.lines.length, to + context);
+  const marked = mark || [from, to];
+  return (
+    <pre className="code" tabIndex={0} aria-label={`${path} lines ${first} to ${last}`}>
+      {src.lines.slice(first - 1, last).map((text, i) => {
+        const n = first + i;
+        const on = n >= marked[0] && n <= marked[1];
+        return (
+          <span key={n} className={on ? `row on on-${kind || "duplicate"}` : "row"}>
+            <span className="no">{n}</span>
+            <span className="tx">{text || " "}</span>
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
+export function CopyButton({ text, label = "Copy" }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }
+    catch { window.prompt("Copy this text:", text); }
+  };
+  return <button type="button" className="btn btn-quiet" onClick={copy}>{done ? "Copied" : label}</button>;
+}
+
+// messages from the analyser put names in `backticks`: show them as code
+export function Msg({ text }) {
+  return text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>));
+}
+
+const verdictText = {
+  confirmed: "Confirmed",
+  unverified: "Not double-checked",
+  dismissed: "Dismissed by the model",
+};
+
+export function Verdict({ value, reason }) {
+  return <span className={`verdict verdict-${value}`} title={reason || verdictText[value]}>{verdictText[value] || value}</span>;
+}
+
+// ---------------------------------------------------------------- findings
+function FindingRow({ run, path, finding }) {
+  const [open, setOpen] = useState(false);
+  const f = finding;
+  return (
+    <li className={open ? "finding open" : "finding"}>
+      <button type="button" className="finding-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Mark kind={f.kind} />
+        <span className="line-no">{f.line}</span>
+        <span className="finding-text"><Msg text={f.message} /></span>
+        <Verdict value={f.verdict} reason={f.reason} />
+      </button>
+      {open && (
+        <div className="finding-body">
+          {f.reason && <p className="why">{f.reason}</p>}
+          <CodeBlock run={run} path={path} from={f.line} to={f.end_line || f.line} context={4} kind={f.kind} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function FindingsView({ run, files, kinds, query }) {
+  const q = query.trim().toLowerCase();
+  const groups = files
+    .map((file) => ({
+      ...file,
+      shown: file.findings
+        .filter((f) => kinds.has(f.kind) && (!q || (f.message + file.path).toLowerCase().includes(q)))
+        .sort((a, b) => a.line - b.line),
+    }))
+    .filter((file) => file.shown.length || file.error);
+  if (!groups.length) {
+    return <p className="empty">Nothing matches. Clear the filters, or this commit is already tidy.</p>;
+  }
+  return (
+    <div className="groups">
+      {groups.map((file) => (
+        <section key={file.path} className="file-group">
+          <h3 className="file-name">{file.path}<span className="file-count">{file.shown.length}</span></h3>
+          {file.error && <p className="problem">This file could not be reviewed: {file.error}</p>}
+          <ul className="findings">
+            {file.shown.map((f) => <FindingRow key={`${f.kind}${f.line}${f.name}`} run={run} path={file.path} finding={f} />)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- duplicates and their helper function
+function Suggestion({ s }) {
+  const [calls, setCalls] = useState(false);
+  const modelMade = s.source && s.source.includes("model") && !s.verified;
+  return (
+    <div className="suggestion">
+      <div className="suggestion-head">
+        <h4 className="suggestion-title">Reusable helper: <code>{s.signature}</code></h4>
+        <span className={s.verified ? "chip chip-good" : "chip chip-warn"}>
+          {s.verified ? "Compiles with the copies replaced" : "Draft from the model: read it before using it"}
+        </span>
+      </div>
+      <p className="why">{s.explanation} {s.placement === "shared module" ? "Put it in a module that both files import." : ""}</p>
+      <pre className="code helper" tabIndex={0}>{s.code.trimEnd()}</pre>
+      <div className="actions">
+        <CopyButton text={s.code} label="Copy helper" />
+        {s.calls.length > 0 && (
+          <button type="button" className="btn btn-quiet" aria-expanded={calls} onClick={() => setCalls(!calls)}>
+            {calls ? "Hide the replacements" : `Show the ${s.calls.length} replacements`}
+          </button>
+        )}
+        <span className="small">Written by {modelMade ? "the local model" : s.source.replace("rules+", "rules, named by ")}</span>
+      </div>
+      {calls && (
+        <ul className="replacements">
+          {s.calls.map((c) => (
+            <li key={`${c.path}${c.start}`}>
+              <span className="where">{c.path} lines {c.start} to {c.end} become</span>
+              <pre className="code helper" tabIndex={0}>{c.replacement}</pre>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function DuplicateCard({ run, dup }) {
+  return (
+    <article className="dup">
+      <header className="dup-head">
+        <Mark kind="duplicate" />
+        <h3 className="dup-title">{dup.lines} lines repeated in {dup.occurrences.length} places</h3>
+        <Verdict value={dup.verdict} reason={dup.reason} />
+      </header>
+      <div className="panes" style={{ "--n": dup.occurrences.length }}>
+        {dup.occurrences.map((o) => (
+          <figure key={`${o.path}${o.start}`} className="pane">
+            <figcaption className="pane-name">{o.path}<span className="pane-range"> lines {o.start} to {o.end}</span></figcaption>
+            <CodeBlock run={run} path={o.path} from={o.start} to={o.end} kind="duplicate" />
+          </figure>
+        ))}
+      </div>
+      {dup.suggestion ? (
+        <>
+          <div className="merge" aria-hidden="true"><span /></div>
+          <Suggestion s={dup.suggestion} />
+        </>
+      ) : (
+        <p className="why">{dup.verdict === "dismissed" ? dup.reason : "No helper could be written automatically for this one. Python copies that differ only in values get one; other languages need the local model."}</p>
+      )}
+    </article>
+  );
+}
+
+export function DuplicatesView({ run, duplicates }) {
+  if (!duplicates.length) return <p className="empty">No repeated blocks of code were found.</p>;
+  return <div className="dups">{duplicates.map((d) => <DuplicateCard key={d.id} run={run} dup={d} />)}</div>;
+}
+
+export function SimilarView({ run, similar }) {
+  if (!similar.length) return <p className="empty">No code that only looks alike turned up. Exact repeats are listed under Duplicates.</p>;
+  return (
+    <div className="dups">
+      {similar.map((s) => (
+        <article className="dup" key={`${s.path}${s.chunk.start}${s.other.path}${s.other.start}`}>
+          <header className="dup-head">
+            <Mark kind="similar" />
+            <h3 className="dup-title">{Math.round(s.similarity * 100)}% alike</h3>
+            <Verdict value={s.verdict} reason={s.reason} />
+          </header>
+          <div className="panes" style={{ "--n": 2 }}>
+            <figure className="pane"><figcaption className="pane-name">{s.path}<span className="pane-range"> lines {s.chunk.start} to {s.chunk.end}</span></figcaption>
+              <CodeBlock run={run} path={s.path} from={s.chunk.start} to={s.chunk.end} kind="similar" /></figure>
+            <figure className="pane"><figcaption className="pane-name">{s.other.path}<span className="pane-range"> lines {s.other.start} to {s.other.end}</span></figcaption>
+              <CodeBlock run={run} path={s.other.path} from={s.other.start} to={s.other.end} kind="similar" /></figure>
+          </div>
+          <p className="why">Found by comparing what the code means, not its exact text. {s.reason}</p>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- files
+export function FilesView({ files }) {
+  return (
+    <div className="table-wrap">
+      <table className="files">
+        <thead><tr><th>File</th><th>This run</th><th>Reviewed by</th><th className="num">Seconds</th><th className="num">Findings</th></tr></thead>
+        <tbody>
+          {files.map((f) => (
+            <tr key={f.path}>
+              <td className="path">{f.path}</td>
+              <td>{f.status === "error" ? <span className="chip chip-warn">Failed</span> : f.reused ? "Unchanged, reused" : "Reviewed"}</td>
+              <td>{f.reused ? "" : f.mode}</td>
+              <td className="num">{f.reused ? "" : f.seconds}</td>
+              <td className="num">{f.findings.length}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

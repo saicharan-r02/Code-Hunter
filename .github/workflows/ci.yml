@@ -1,0 +1,63 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the AI extras, plus a pgvector test server and Redis where they are easy to get
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[ai]"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python -m pip install pixeltable-pgserver
+            sudo apt-get update && sudo apt-get install -y redis-server
+          fi
+      - name: Unit tests (tests that need Postgres or Redis skip themselves when those are missing)
+        run: python -I -m unittest discover -s tests
+      - name: The whole program checks itself (Git engine, review, dashboard)
+        run: python codehunter/main.py selftest --quick
+      - name: CodeHunter on its own source
+        run: python codehunter/main.py scan
+
+  windows:
+    name: Windows smoke test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python codehunter/main.py selfcheck --offline
+      - run: python -I -m unittest discover -s tests -p "test_windows.py"
+      - run: python codehunter/main.py scan
+
+  dashboard:
+    name: dashboard builds
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: codehunter/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build

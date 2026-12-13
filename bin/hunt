@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run CodeHunter from any directory:  ./bin/hunt <command> [args]
+# (-I keeps stray PYTHON* settings and the current folder out of the import path)
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec python3 -I "$DIR/codehunter/main.py" "$@"

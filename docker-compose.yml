@@ -1,0 +1,102 @@
+# The whole CodeHunter stack:  docker compose up -d --build
+#
+#   postgres  the memory: code chunks + embeddings (pgvector) and review results
+#   redis     the queue of "review this file" tasks
+#   ollama    the local language model (nothing is sent to an outside API)
+#   models    downloads the two models once, then exits
+#   api       the dashboard, JSON API and GitHub webhook      -> http://127.0.0.1:8765
+#   worker    Celery workers that review files in parallel     -> add more: docker compose up -d --scale worker=4
+#
+# Copy .env.example to .env first (it holds the API token). Put the repositories you want reviewed in ./repos.
+# Written carefully but NOT run by its author (no Docker in the sandbox it was built in); `hunt doctor` inside
+# the api container tells you what is and is not reachable.
+
+x-hunter: &hunter
+  build: .
+  image: codehunter:3.0
+  restart: unless-stopped
+  environment: &hunter-env
+    CODEHUNTER_DATABASE_URL: postgresql://hunter:${POSTGRES_PASSWORD:-hunter}@postgres:5432/codehunter
+    CODEHUNTER_REDIS_URL: redis://redis:6379/0
+    CODEHUNTER_OLLAMA_URL: http://ollama:11434
+    CODEHUNTER_CHAT_MODEL: ${CODEHUNTER_CHAT_MODEL:-qwen2.5-coder:7b}
+    CODEHUNTER_EMBED_MODEL: ${CODEHUNTER_EMBED_MODEL:-nomic-embed-text}
+    CODEHUNTER_API_TOKEN: ${CODEHUNTER_API_TOKEN:?copy .env.example to .env and set CODEHUNTER_API_TOKEN}
+    CODEHUNTER_WEBHOOK_SECRET: ${CODEHUNTER_WEBHOOK_SECRET:-}
+  volumes:
+    - ./repos:/repos
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hunter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hunter}
+      POSTGRES_DB: codehunter
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hunter -d codehunter"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    # For an NVIDIA GPU, install the NVIDIA Container Toolkit and uncomment:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  models:
+    image: ollama/ollama:latest
+    restart: "no"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "ollama pull ${CODEHUNTER_CHAT_MODEL:-qwen2.5-coder:7b} && ollama pull ${CODEHUNTER_EMBED_MODEL:-nomic-embed-text}"]
+    depends_on:
+      ollama: { condition: service_healthy }
+
+  api:
+    <<: *hunter
+    command: ["serve", "--host", "0.0.0.0", "--port", "8765"]
+    # Published on this computer only. Put a reverse proxy or tunnel in front of it for GitHub's webhook.
+    ports:
+      - "127.0.0.1:8765:8765"
+
+  worker:
+    <<: *hunter
+    command: ["worker"]
+    environment:
+      <<: *hunter-env
+      CODEHUNTER_VISIBILITY_TIMEOUT: "900"
+
+volumes:
+  pgdata:
+  redisdata:
+  ollama:

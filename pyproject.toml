@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codehunter"
+version = "3.0.0"
+description = "CodeHunter: Git rebuilt from scratch in pure Python, with a local-LLM code reviewer built in that only re-reviews the files a commit changed."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+# The Git engine, `scan` and the instant check in `commit`/`status` use only the standard library, so nothing is required.
+dependencies = []
+
+[project.optional-dependencies]
+# The model-backed review: agent, memory and workers. Everything else, including `hunt scan`, works without them.
+ai = [
+    "langchain-core>=1.0",
+    "langgraph>=1.0",
+    "langchain-ollama>=1.0",
+    "celery>=5.5",
+    "redis>=5.0",
+    "psycopg[binary]>=3.2",
+]
+
+[project.scripts]
+hunt = "codehunter.main:main"
+
+[tool.setuptools.packages.find]
+include = ["codehunter*"]
+
+[tool.setuptools.package-data]
+# The dashboard (codehunter/web) is shipped already built, so nobody needs Node.js to use it.
+codehunter = ["web/dist/*", "web/dist/**/*"]

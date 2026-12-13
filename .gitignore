@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.egg-info/
+# Only the top-level build folders. codehunter/web/dist is the built dashboard and must stay in the repository.
+/dist/
+/build/
+.pytest_cache/
+.env
+# the dashboard's build tools (rebuild with: cd codehunter/web && npm install && npm run build)
+node_modules/
+# CodeHunter's local database and the repos docker compose mounts
+.codehunter/
+/repos/

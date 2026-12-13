@@ -1,0 +1,5 @@
+# hunt guard: the tests contain fake keys on purpose (they test the scanner itself)
+tests/*
+# the guides print fake keys, passwords and connection strings on purpose, as examples to type
+GUIDE.md
+RUNBOOK.md

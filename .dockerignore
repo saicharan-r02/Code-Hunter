@@ -1,0 +1,11 @@
+.git
+.codehunter
+__pycache__
+*.py[cod]
+.venv
+venv
+tests
+stages
+codehunter/web/node_modules
+repos
+.env
