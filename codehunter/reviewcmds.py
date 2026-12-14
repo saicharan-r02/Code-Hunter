@@ -64,7 +64,7 @@ def register(add) -> None:
     p.add_argument("--executor", choices=["auto", "celery", "inline"], default="auto",
                    help="auto: Celery if Redis and a worker are up, otherwise threads here")
     p.add_argument("--threads", type=int, default=4, help="threads for the inline executor")
-    p.add_argument("--force", action="store_true", help="review every file, even unchanged ones")
+    p.add_argument("--force", action="store_true", help="review every file again, even if this commit was already reviewed")
     p.add_argument("--no-wait", action="store_true", help="queue the work and return")
     p.add_argument("--background", action="store_true", help="do all of this in a detached process (used by `auto on`)")
     p.add_argument("--quiet", action="store_true")
@@ -183,10 +183,19 @@ def cmd_review(args) -> int:
         if not args.quiet:
             print(f"review started in the background (process {pid}); progress is written to {log}")
         return 0
-    info = pipeline.start_review(".", args.rev, executor=args.executor, force=args.force, settings=settings, threads=args.threads)
+    same = None
+    if not args.force:                                    # the same commit, nothing new: show that review, add no new run
+        pipeline.require_agent_packages()
+        repo, repo_id = _repo_and_id()
+        same = pipeline.already_reviewed(pipeline.get_runtime(settings).store, repo.work_tree, repo_id, args.rev)
+    info = same or pipeline.start_review(".", args.rev, executor=args.executor, force=args.force, settings=settings, threads=args.threads)
     if not args.quiet:
+        note = sys.stderr if args.json else sys.stdout
         print(f"run {info['run']}: {info['queued']} of {info['files']} files need a review ({info['reused']} reused from the last review); "
-              f"executor: {info['executor']} - {info['why']}", file=sys.stderr if args.json else sys.stdout)
+              f"executor: {info['executor']} - {info['why']}", file=note)
+        if same:
+            print(f"no new run was added: this is the review of commit {info['commit'][:7]} that is already in the list "
+                  f"(use `hunt review --force` to review every file again)", file=note)
     if args.no_wait:
         if args.json:
             print(json.dumps(info, default=str))

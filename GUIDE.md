@@ -231,7 +231,7 @@ Also finds the **dead function** (`total` is never called) and the **duplicated 
 
 ```powershell
 hunt review --code               # index the latest commit, review it, print the findings and suggested helpers
-hunt review                      # again: "0 of 3 files need a review"
+hunt review                      # again: "0 of 3 files need a review ... no new run was added" (use --force to redo it)
 hunt findings                    # the findings again, any time
 hunt log --reviews               # each commit with what its review found
 hunt show                        # the commit, its diff, and its review

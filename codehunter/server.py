@@ -107,18 +107,7 @@ class Api:
         """The newest run, if it already covers this very commit and finished cleanly (or is still running).
 
         Clicking "Review now" again without a new commit then adds no duplicate run. ``force`` skips this check."""
-        from .repo import Repository
-        try:
-            commit = Repository(repo["path"]).resolve_commit(rev)
-        except Exception:                                # unknown revision etc.: let the normal path report it
-            return None
-        latest = self.rt.store.latest_run(repo["id"])
-        if not latest or latest["commit_sha"] != commit or latest["status"] not in ("done", "running"):
-            return None
-        return {"run": latest["id"], "repo": repo["id"], "commit": commit, "files": latest["total"],
-                "queued": 0, "reused": latest["total"], "executor": "none", "why": "nothing has changed since this commit was reviewed",
-                "queue_error": "", "unchanged": latest["status"] == "done", "running": latest["status"] == "running",
-                "reviewed_at": latest["started"]}
+        return pipeline.already_reviewed(self.rt.store, repo["path"], repo["id"], rev)
 
     def webhook(self, event: str, payload: dict) -> tuple[int, dict]:
         if event == "ping":

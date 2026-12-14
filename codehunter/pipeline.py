@@ -171,6 +171,27 @@ def require_agent_packages() -> None:
         importlib.import_module(module)
 
 
+def already_reviewed(store, repo_path: str, repo_id: str, rev: str = "HEAD") -> dict | None:
+    """The newest run, if it already covers this very commit and finished cleanly (or is still running).
+
+    ``hunt review`` and the dashboard's "Review now" use it, so asking again without a new commit shows the review that is
+    already there and adds no duplicate run. The answer has the same keys as ``start_review``, plus ``unchanged`` (it is
+    finished), ``running`` and ``reviewed_at``. ``--force`` / ``force`` skip the check."""
+    from .repo import Repository
+    try:
+        commit = Repository(repo_path).resolve_commit(rev)
+    except Exception:                                        # unknown revision etc.: let the normal path report it
+        return None
+    latest = store.latest_run(repo_id)
+    if not latest or latest["commit_sha"] != commit or latest["status"] not in ("done", "running"):
+        return None
+    running = latest["status"] == "running"
+    return {"run": latest["id"], "repo": repo_id, "commit": commit, "files": latest["total"],
+            "queued": 0, "reused": latest["total"], "executor": "none",
+            "why": "this commit is being reviewed right now" if running else "nothing has changed since this commit was reviewed",
+            "queue_error": "", "unchanged": not running, "running": running, "reviewed_at": latest["started"]}
+
+
 def start_review(path: str = ".", rev: str = "HEAD", *, executor: str = "auto", force: bool = False,
                  settings: Settings | None = None, threads: int = 4) -> dict:
     """Index ``rev`` and queue a review of every file that needs one. Returns at once; see ``wait_for_run``."""

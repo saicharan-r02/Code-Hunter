@@ -289,7 +289,8 @@ hunt review --code
 hunt review
 ```
 
-Expect `0 of 3 files need a review (3 reused from the last review)`.
+Expect `0 of 3 files need a review (3 reused from the last review)` and the line `no new run was added`: it shows the
+review that is already there instead of adding a copy of it to the dashboard. (`hunt review --force` reviews everything again on purpose.)
 
 **Test 2: change one file and only that file is reviewed.**
 
@@ -474,7 +475,7 @@ Tick these off. If every line passes, the combined project works on your laptop.
 | 2 | `hunt selfcheck` | `7 of 7 stages passed` |
 | 3 | commit the demo, then `hunt scan` | `commit` prints `CodeHunter: 2 findings ...`; `scan` says 3 findings, 1 duplicate group |
 | 4 | `hunt selftest` | `0 failed` |
-| 5 | `hunt review` twice | second one: `0 of 3 files need a review` |
+| 5 | `hunt review` twice | second one: `0 of 3 files need a review` and `no new run was added` (the dashboard keeps one row) |
 | 6 | change a file, commit, `hunt review` | `1 of 3 files need a review` |
 | 7 | `hunt serve`, open the address | the dashboard shows runs, findings, a helper |
 | 8 | `hunt auto on`, commit | a review of that commit appears in `hunt reviews`; `hunt log --reviews` shows it under the commit |
@@ -489,7 +490,7 @@ Tick these off. If every line passes, the combined project works on your laptop.
 |---|---|---|
 | `python` or `hunt` "is not recognized" | Python is not on PATH, or `hunt` was never installed, or Python's `Scripts` folder is not on PATH | reinstall Python with "Add to PATH"; run `python -m pip install -e .` in the project folder; see Level 0 |
 | `selftest` line `packages` says `missing: langgraph...` | the AI packages are not installed | `python -m pip install -e ".[ai]"` (inside a CodeCrafters checkout: `python -m pip install langchain-core langgraph langchain-ollama "celery[redis]" redis "psycopg[binary]"`) |
-| `auto on / off` skipped: "needs `sh`" | no Git for Windows | install it from git-scm.com, reopen PowerShell |
+| `auto on / off` skipped: "needs `sh`" | no Git for Windows | install it from git-scm.com. CodeHunter finds Git's `sh.exe` itself (no PATH change needed) |
 | `real git agrees` skipped | real git not installed | optional; installing it enables the cross-check |
 | `Redis + workers` skipped: "Redis is not running" | optional | Level 6 |
 | it fails with a timeout | the worker is on a different database | start the worker and the selftest with the same `CODEHUNTER_DATABASE_URL` and `CODEHUNTER_HOME` |

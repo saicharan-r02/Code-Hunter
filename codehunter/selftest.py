@@ -304,7 +304,7 @@ class Lab:
         path = triggers.install_hook(repo)
         expect(os.path.isfile(path) and triggers.hook_installed(repo), "`hunt auto on` did not write the post-commit hook")
         expect(triggers.uninstall_hook(repo) and not triggers.hook_installed(repo), "`hunt auto off` did not remove it")
-        if os.name == "nt" and shutil.which("sh") is None:
+        if os.name == "nt" and hooks.find_sh() is None:
             raise Skip("hook install and remove work, but running hooks needs `sh`: install Git for Windows")
         mark = "# selftest hook"
         hooks.install_hook(repo, "post-commit", f"#!/bin/sh\n{mark}\necho ran > hook-ran.txt\n", mark, "the selftest")

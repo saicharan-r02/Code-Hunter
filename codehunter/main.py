@@ -38,7 +38,7 @@ HELP_GROUPS = [
                      "rebase cherry-pick revert stash tag describe blame grep bisect clean shortlog reflog archive config"),
     ("Remotes", "remote fetch pull push ls-remote"),
     ("Code review (built in: commit, status, show and log --reviews use it too)",
-     "scan review findings reviews index watch auto serve worker doctor selftest"),
+     "scan review findings reviews index watch forget auto serve worker doctor selftest"),
     ("Project tools", "guard todo tree loc changelog release recap hotspots health undo stats selfcheck version"),
     ("Plumbing", "cat-file hash-object ls-tree write-tree commit-tree ls-files rev-parse fsck rev-list show-ref symbolic-ref "
                  "update-ref count-objects check-ignore merge-base"),

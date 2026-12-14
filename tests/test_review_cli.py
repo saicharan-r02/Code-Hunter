@@ -59,6 +59,41 @@ class ReviewCli(GitTestCase):
         again = self.pg_out("review")
         self.assertIn("0 of 2 files need a review (2 reused from the last review)", again)
 
+    def run_ids(self):
+        """The runs in the review list (the database the test's `hunt` uses), oldest first."""
+        from codehunter.store import Store
+        store = Store("sqlite:///" + os.path.join(self.tmp, "h.db").replace(os.sep, "/"))
+        try:
+            return [r["id"] for r in reversed(store.runs(limit=20))]
+        finally:
+            store.close()
+
+    def test_reviewing_the_same_commit_again_adds_no_second_run(self):
+        self.pg("review")
+        (first,) = self.run_ids()
+        again = self.pg_out("review")
+        self.assertIn(f"run {first}: 0 of 2 files need a review", again)
+        self.assertIn("no new run was added", again)
+        self.assertIn("Totals:", again)                                  # the old review is shown, not nothing
+        self.assertEqual(self.run_ids(), [first])
+        self.assertEqual(json.loads(self.pg_out("review", "--json"))["run"]["id"], first)
+        self.assertEqual(self.run_ids(), [first])
+        forced = self.pg_out("review", "--force")                        # --force really does it again
+        self.assertIn("2 of 2 files need a review", forced)
+        self.assertNotIn("no new run was added", forced)
+        self.assertEqual(len(self.run_ids()), 2)
+
+    def test_a_new_commit_is_reviewed_even_though_an_older_one_was(self):
+        self.pg("review")
+        self.write("b.py", B + "\nprint('more')\n")
+        self.pg("add", ".")
+        self.tick()
+        self.pg("commit", "-qm", "edit b")
+        self.assertNotIn("no new run was added", self.pg_out("review"))
+        self.assertEqual(len(self.run_ids()), 2)
+        self.assertIn("no new run was added", self.pg_out("review"))
+        self.assertEqual(len(self.run_ids()), 2)
+
     def test_a_one_file_change_reviews_one_file(self):
         self.write("c.py", "def solo():\n    return 1\n\n\nprint(solo())\n")
         self.pg("add", ".")

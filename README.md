@@ -50,7 +50,8 @@ Duplicated code
             ...
 
 $ hunt review                       # nothing changed since the last review
-run f9442de16e8a: 0 of 3 files need a review (3 reused from the last review); executor: none - nothing to review
+run 2db1ccfa205d: 0 of 3 files need a review (3 reused from the last review); executor: none - nothing has changed since this commit was reviewed
+no new run was added: this is the review of commit bc8120d that is already in the list (use `hunt review --force` to review every file again)
 
 $ hunt log --reviews
 commit bc8120d1dd8d...

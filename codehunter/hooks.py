@@ -57,17 +57,47 @@ def uninstall_hook(repo: Repository, name: str, mark: str, owner: str) -> bool:
     return True
 
 
+def find_sh(which=shutil.which, env=None, is_file=os.path.isfile) -> str | None:
+    """The ``sh`` that runs hook scripts, or None.
+
+    On PATH if it is there. On Windows it is usually Git for Windows' own ``sh.exe``, and that is often installed but not on
+    PATH (``git`` is, in ``...\\Git\\cmd``). So look next to ``git`` and in the usual install folders too: the person does not
+    have to change PATH for hooks to work. (``which``, ``env`` and ``is_file`` can be replaced, for tests.)"""
+    found = which("sh")
+    if found:
+        return found
+    env = os.environ if env is None else env
+    roots: list[str] = []
+    git = which("git")
+    if git:                                                   # ...\Git\cmd\git.exe, ...\Git\bin\git.exe or ...\Git\mingw64\bin\git.exe
+        folder = os.path.dirname(os.path.abspath(git))
+        for _ in range(3):
+            folder = os.path.dirname(folder)
+            roots.append(folder)
+    for var, sub in (("ProgramFiles", "Git"), ("ProgramW6432", "Git"), ("ProgramFiles(x86)", "Git"),
+                     ("LOCALAPPDATA", os.path.join("Programs", "Git"))):
+        if env.get(var):
+            roots.append(os.path.join(env[var], sub))
+    for root in roots:
+        for rel in (("bin", "sh.exe"), ("usr", "bin", "sh.exe")):
+            candidate = os.path.join(root, *rel)
+            if is_file(candidate):
+                return candidate
+    return None
+
+
 def run_hook(repo: Repository, name: str, *args: str) -> int | None:
     """Run .git/hooks/<name> if there is one. Returns its exit status, or None if nothing ran."""
     path = os.path.join(repo.git_dir, "hooks", name)
     if not os.path.isfile(path):
         return None
     if os.name == "nt":
-        shell = shutil.which("sh")
+        shell = find_sh()
         if shell is None:
-            print(f"hint: not running the '{name}' hook: it needs 'sh' (install Git for Windows or use WSL)", file=sys.stderr)
+            print(f"hint: not running the '{name}' hook: it needs 'sh' (it comes with Git for Windows: https://git-scm.com/download/win)",
+                  file=sys.stderr)
             return None
-        command = [shell, path, *args]
+        command = [shell, path.replace("\\", "/"), *args]
     elif os.access(path, os.X_OK):
         command = [path, *args]
     else:
