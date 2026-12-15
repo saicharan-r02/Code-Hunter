@@ -48,7 +48,7 @@ Put `codehunter.zip` in your Downloads folder, then:
 
 ```powershell
 Expand-Archive -Path "$HOME\Downloads\codehunter.zip" -DestinationPath "C:\" -Force
-cd C:\codehunter
+cd C:\Code-Hunter
 dir
 ```
 
@@ -65,10 +65,10 @@ python codehunter\main.py --help
 
 ### A4. Install the short command `hunt`
 
-Typing `python C:\codehunter\codehunter\main.py` every time is tedious. Install the command once:
+Typing `python C:\Code-Hunter\codehunter\main.py` every time is tedious. Install the command once:
 
 ```powershell
-cd C:\codehunter
+cd C:\Code-Hunter
 python -m pip install -e .
 hunt --version
 ```
@@ -86,7 +86,7 @@ The Git engine, `scan` and the instant check inside `commit` and `status` need n
 LangGraph, Celery, Redis and a database driver:
 
 ```powershell
-cd C:\codehunter
+cd C:\Code-Hunter
 python -m pip install -e ".[ai]"
 hunt doctor
 ```
@@ -251,6 +251,17 @@ hunt serve
 Open **http://127.0.0.1:8765**: runs, files, findings with the code beside them, and each duplicate group with the
 suggested helper and a before/after view. The "Review now" button starts a run. Stop it with Ctrl+C.
 
+The top of the dashboard is a **map of your project**: every file is a tile, grouped by folder. A file with findings is pink
+(the darker, the more it has) and has a small flag in its corner. A purple line joins two files that contain the same code;
+a green line joins code that only looks alike. Move the mouse over a tile or a line to see what it is, and click it to open
+the matching findings or the two copies side by side. The small buttons above the map switch each kind on and off. The
+round button in the top bar changes between light, dark and "same as your computer". While a review runs, the map is a grid
+that fills up file by file, and it turns into the real map when the review is done.
+
+A repository is on the dashboard because you ran `hunt review` (or `hunt index`, `hunt watch`) in it. To take one off
+again, go into that folder and run `hunt forget` (`hunt forget --all` clears the whole dashboard). Your files and commits
+are not touched; the next `hunt review` in that folder puts it back.
+
 ### C5. Review automatically
 
 * **After every commit:** `hunt auto on`. The review runs in the background, so the commit is not slowed down.
@@ -322,7 +333,9 @@ Everything is in `hunt --help`; every command also has its own help, e.g. `hunt 
 
 ## Part D: Put it on your own GitHub
 
-Use **real git** for this step. codehunter's own `push` is tested against git's server code but not against GitHub itself.
+Use `hunt` for this too: `hunt add`, `hunt commit` and `hunt push` work on the same `.git` folder that real git uses. `hunt push`
+is tested against git's own server code, and `hunt ls-remote` was checked against github.com, but a push to GitHub itself
+could not be tested here. If `hunt push` ever fails, `git push -u origin main` pushes the very same folder.
 
 ### D1. Create the repository on GitHub
 
@@ -332,28 +345,31 @@ Use **real git** for this step. codehunter's own `push` is tested against git's 
 
 ### D2. Make your name show up in the license
 
-Open `C:\codehunter\LICENSE` and change `The codehunter authors` to your name.
+Open `C:\Code-Hunter\LICENSE` and change `The codehunter authors` to your name.
 
 ### D3. Commit and push
 
 ```powershell
-cd C:\codehunter
-git init -b main
-git add .
-git commit -m "feat: codehunter, a Git implementation in Python"
-git remote add origin https://github.com/YOUR_USERNAME/codehunter.git
-git push -u origin main
+cd C:\Code-Hunter
+hunt remote -v                                  # is origin your GitHub repository?  (new project: hunt remote add origin URL)
+hunt status                                     # what changed
+hunt add .
+hunt commit -m "your message"
+$env:CODEHUNTER_TOKEN = "PASTE_YOUR_GITHUB_TOKEN_HERE"   # only for this window; never write it in a file or commit it
+hunt push -u origin main
 ```
 
-* A browser window opens to sign in the first time (Git Credential Manager). That is normal.
-* Warnings like `LF will be replaced by CRLF` are harmless.
-* If git says it doesn't know who you are:
-  `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`.
+* `hunt push` has no browser sign-in. It needs a **personal access token**: GitHub, your picture, Settings, Developer
+  settings, Personal access tokens, a fine-grained token for this one repository with **Contents: Read and write**
+  (or a classic token with the `repo` scope). The token must belong to the owner of the repository (or a collaborator).
+* A good push ends with a line like `3fd0d64..72578c5  main -> main`.
+* `authentication required ... [HTTP 401]` means the token is missing or wrong; `403` means this token may not write to that repository.
+* If hunt says it doesn't know who you are: `hunt config user.name "Your Name"` and `hunt config user.email "you@example.com"`.
 
 ### D4. Check the project is healthy
 
 ```powershell
-cd C:\codehunter
+cd C:\Code-Hunter
 hunt health
 ```
 
@@ -388,8 +404,8 @@ lives in its own folder and its own GitHub repo (Part D). Nothing to do.
 
 ```powershell
 cd C:\codecrafters-git-python
-Copy-Item C:\codehunter\codehunter . -Recurse -Force
-Copy-Item C:\codehunter\stages\codecrafters_main.py app\main.py -Force
+Copy-Item C:\Code-Hunter\codehunter . -Recurse -Force
+Copy-Item C:\Code-Hunter\stages\codecrafters_main.py app\main.py -Force
 python app\main.py selfcheck --offline
 git add .
 git commit -m "Replace my stage solutions with CodeHunter"
@@ -401,7 +417,7 @@ Notes:
   this changes nothing on the scoreboard. (Stages 1 and 2 still work; the starter command is `uv run -m app.main`,
   which this keeps.)
 * Keep `.codecrafters/`, `codecrafters.yml` and `pyproject.toml` untouched.
-* To go back to your own version, copy `C:\codehunter\stages\my_first_solution.py` over `app\main.py` and delete the
+* To go back to your own version, copy `C:\Code-Hunter\stages\my_first_solution.py` over `app\main.py` and delete the
   `codehunter` folder you copied.
 
 ---
@@ -474,7 +490,7 @@ When real git has an equivalent, test against it: use `Twin` (see `tests/test_lo
 **both** tools and compares. That is how codehunter got its byte-for-byte compatibility.
 Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 
-> The full suite (501 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
+> The full suite (517 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
 > **WSL**: run `wsl --install` once in an administrator PowerShell, restart, open "Ubuntu", then
 > `cd /mnt/c/codehunter && python3 -m unittest discover -s tests`. Day to day on plain Windows, `hunt selftest` is your test.
 
@@ -531,7 +547,7 @@ For each: write the test first (F2), compare with real git where possible, and u
 |---|---|
 | `python` is not recognized | Install Python (A1) and tick **Add to PATH**; or use `py -3` |
 | `hunt needs Python 3.11 or newer` | Install a newer Python from python.org |
-| `No module named 'codehunter'` | Start it as `python C:\codehunter\codehunter\main.py ...` (the full path), not from a different project |
+| `No module named 'codehunter'` | Start it as `python C:\Code-Hunter\codehunter\main.py ...` (the full path), not from a different project |
 | `fatal: not a hunt repository` | Run `hunt init` first, or `cd` into your project folder |
 | `Author identity unknown` / commit asks who you are | `hunt config user.name "Your Name"` and `hunt config user.email "you@example.com"` |
 | Odd symbols instead of ✓ / → | Use **Windows Terminal**, or run `chcp 65001` first |
@@ -549,12 +565,12 @@ For each: write the test first (F2), compare with real git where possible, and u
 
 ```powershell
 Expand-Archive "$HOME\Downloads\codehunter.zip" -DestinationPath C:\ -Force   # A2
-cd C:\codehunter
+cd C:\Code-Hunter
 python -m pip install -e ".[ai]" ; hunt --version ; hunt doctor          # A4 + A5: the short command, and the model-backed review
 hunt selftest                                                            # B1: proof, the whole program
 cd C:\demo ; hunt init ; hunt commit -m "x"                        # C1: commit prints findings
 hunt review ; hunt findings ; hunt serve                     # C3, C4: the full review and dashboard
-cd C:\codehunter
+cd C:\Code-Hunter
 hunt health                                                              # D4: 100/100
 git init -b main                                                               # D3: your own GitHub
 git add . ; git commit -m "feat: CodeHunter, Git plus a code reviewer"

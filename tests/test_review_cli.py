@@ -2,7 +2,9 @@
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 
@@ -82,6 +84,40 @@ class ReviewCli(GitTestCase):
         self.assertIn("2 of 2 files need a review", forced)
         self.assertNotIn("no new run was added", forced)
         self.assertEqual(len(self.run_ids()), 2)
+
+    def repo_names(self):
+        from codehunter.store import Store
+        store = Store("sqlite:///" + os.path.join(self.tmp, "h.db").replace(os.sep, "/"))
+        try:
+            return [r["name"] for r in store.repos()]
+        finally:
+            store.close()
+
+    def test_forget_takes_the_repository_out_of_the_dashboard_and_leaves_the_project_alone(self):
+        self.pg("review")
+        self.assertEqual(len(self.repo_names()), 1)
+        before = self.pg_out("status")
+        out = self.pg_out("forget")
+        self.assertIn("forgot", out)
+        self.assertIn("1 review run removed", out)
+        self.assertEqual(self.repo_names(), [])
+        self.assertEqual(self.run_ids(), [])
+        self.assertEqual(self.pg_out("status"), before)                         # the project itself is untouched
+        self.assertTrue(os.path.exists(os.path.join(self.work, "a.py")))
+        self.assertIn("nothing to forget", self.pg_out("forget"))               # twice is harmless
+        self.pg("review")                                                        # and it can be reviewed (added) again
+        self.assertEqual(len(self.repo_names()), 1)
+
+    def test_forget_all_and_forget_outside_a_repository(self):
+        self.pg("review")
+        self.assertIn("forgot", self.pg_out("forget", "--all"))
+        self.assertEqual(self.repo_names(), [])
+        self.assertIn("nothing to forget", self.pg_out("forget", "--all"))
+        outside = tempfile.mkdtemp(prefix="notrepo-")
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        result = self.pg("forget", cwd=outside, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a hunt repository", result.stderr.decode())
 
     def test_a_new_commit_is_reviewed_even_though_an_older_one_was(self):
         self.pg("review")

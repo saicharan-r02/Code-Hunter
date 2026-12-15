@@ -101,7 +101,7 @@ Two levels, so the check is never in your way:
 | **Memory (RAG) in PostgreSQL + pgvector** | `chunks.py`, `embeddings.py`, `store.py` | Code is split into function-sized chunks, embedded, and stored as `vector(N)` with `<=>` similarity search. When the agent reviews a file it retrieves the nearest chunks from *other* files; high-similarity neighbours are how near-duplicates are found. SQLite is the zero-setup default and behaves the same. |
 | **Incremental indexing** | `indexer.py`, `pipeline.py` | A commit is compared with the last indexed one by blob id: added, modified, renamed, removed, unchanged. Only new blobs are analysed and embedded. Unchanged files are reviewed again only if what the *project* says about them changed (for example the only caller of one of their functions was deleted). |
 | **Redis queue + Celery workers** | `celery_app.py`, `tasks.py` | Each file's review is one Celery task; any number of workers run them at once. A worker killed mid-task has its task redelivered (`acks_late`). With no Redis or worker running, the same work runs on a thread pool, so nothing is mandatory. |
-| **React.js interface** | `server.py`, `web/` | A dashboard (React 19, built with Vite and shipped already built, so Node.js is not needed) served by `hunt serve`: runs, findings per file, the duplicate groups with the suggested helper and a before/after view. |
+| **React.js interface** | `server.py`, `web/` | A dashboard (React 19, built with Vite and shipped already built, so Node.js is not needed) served by `hunt serve`: a map of the project (one tile per file, pink where there are findings, lines joining repeated code), runs, findings per file with coloured code, the duplicate groups with the suggested helper, light and dark themes. |
 | **What starts a review** | `triggers.py`, `hooks.py` | **No webhook is required.** Pick any: `hunt review` by hand, `hunt auto on` (a `post-commit` hook that starts a background review after every commit), or a GitHub push webhook (`POST /webhook/github`, HMAC-SHA256 checked). |
 
 ### Commands
@@ -283,7 +283,7 @@ One package, `codehunter/`, one file per idea. The review modules sit beside the
 
 ## How it's verified
 
-`python3 -I -m unittest discover -s tests` runs **501 tests** (about nine minutes). Install `.[ai]` first, because the
+`python3 -I -m unittest discover -s tests` runs **517 tests** (about nine minutes). Install `.[ai]` first, because the
 review tests import LangGraph, LangChain and Celery; the ones that need Postgres/pgvector (`pip install pixeltable-pgserver`)
 or `redis-server` skip themselves when those are missing. Wherever real git can answer the same question, the tests run the
 *same operation through real git* and compare, instead of asserting hard-coded strings:

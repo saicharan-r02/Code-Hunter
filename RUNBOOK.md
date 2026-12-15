@@ -14,7 +14,7 @@ You can stop at any level; the earlier ones are enough to use the project.
 | 5 | A real local model reviews your code | Ollama (free) |
 | 6 | PostgreSQL + pgvector memory, and Redis + Celery workers reviewing in parallel | Docker Desktop (free) |
 | 7 | A GitHub push starts a review | a free GitHub account, a tunnel |
-| 8 | The project's own 501 unit tests | Level 3 |
+| 8 | The project's own 517 unit tests | Level 3 |
 
 Everything here is free. No API key is needed anywhere (the optional hosted-model support was not added).
 Commands are for **Windows PowerShell**; Mac/Linux notes are at the end.
@@ -42,7 +42,7 @@ into PowerShell and nothing to repeat in new windows:
 
 ```powershell
 Expand-Archive -Path "$HOME\Downloads\codehunter.zip" -DestinationPath "C:\" -Force
-cd C:\codehunter
+cd C:\Code-Hunter
 python -m pip install -e .
 hunt --version
 ```
@@ -186,7 +186,7 @@ Remove-Item d.py
 ## Level 3: install the model-backed review, then run the self-test
 
 ```powershell
-cd C:\codehunter
+cd C:\Code-Hunter
 python -m pip install -e ".[ai]"
 hunt doctor
 ```
@@ -313,6 +313,7 @@ The window prints `CodeHunter dashboard: http://localhost:8765` and then stays q
 Open that address in your browser. You should see your repository, its runs, the files with their findings, the
 duplicate group with a before/after view, and a **Review now** button. Stop it with Ctrl+C. (Windows may ask whether to
 allow Python through the firewall: allow it on private networks only.) Port busy? `hunt serve --port 8766`.
+To take a repository off the dashboard again, go into its folder and run `hunt forget` (your files and commits are not touched).
 
 **Test 3b: the review is part of the history.** After the reviews above:
 
@@ -440,10 +441,10 @@ that is the pass). `hunt selftest` checks the same signature rule automatically.
 
 ---
 
-## Level 8: the project's own unit tests (501 of them)
+## Level 8: the project's own unit tests (517 of them)
 
 ```powershell
-cd C:\codehunter
+cd C:\Code-Hunter
 python -m unittest discover -s tests
 ```
 

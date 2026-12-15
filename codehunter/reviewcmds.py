@@ -8,6 +8,7 @@
     hunt serve           the web dashboard, JSON API and GitHub webhook
     hunt worker          a Celery worker (start several, on one machine or many)
     hunt watch           register this repository (and the GitHub name its pushes arrive as)
+    hunt forget          take this repository out of the dashboard and the review memory (files and commits stay)
     hunt auto on         review in the background after every `hunt commit`
     hunt doctor          check every part (database, Redis, workers, local model) and say what to fix
     hunt selftest        build a throw-away project and prove the whole program works on this computer
@@ -95,6 +96,10 @@ def register(add) -> None:
     p.add_argument("path", nargs="?", default=".")
     p.add_argument("--remote", default="", help="GitHub owner/name whose pushes should be reviewed")
     p.add_argument("--branch", default="", help="the branch to review (default: the current one)")
+
+    p = _add("forget", cmd_forget, "take this repository out of the dashboard and the review memory (your files and commits are not touched)")
+    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("--all", action="store_true", help="forget every repository the dashboard knows")
 
     p = _add("auto", cmd_auto, "review automatically after every commit (on, off, status)")
     p.add_argument("action", choices=["on", "off", "status"])
@@ -287,6 +292,32 @@ def cmd_watch(args) -> int:
     print(f"registered {info['id']} at {info['path']}")
     if args.remote:
         print(f"pushes to GitHub repository {args.remote} (branch {info['branch'] or 'default'}) will be reviewed by the webhook")
+    return 0
+
+
+def cmd_forget(args) -> int:
+    """Remove a repository from the dashboard (its runs, reviews and memory). Nothing in the project folder is touched."""
+    from . import indexer, pipeline
+    from .repo import Repository
+    store = pipeline.get_runtime().store
+    if args.all:
+        targets = [(r["id"], r["name"]) for r in store.repos()]
+        if not targets:
+            print("the dashboard has no repositories: nothing to forget")
+            return 0
+    else:
+        repo = Repository.discover(args.path)
+        repo_id = indexer.repo_id_for(repo)
+        name = os.path.basename(os.path.abspath(repo.work_tree))
+        if repo_id not in {r["id"] for r in store.repos()}:
+            print(f"{name} is not in the dashboard: nothing to forget")
+            return 0
+        targets = [(repo_id, name)]
+    for repo_id, name in targets:
+        runs = len(store.runs(repo_id, limit=1_000_000))
+        store.forget_repo(repo_id)
+        print(f"forgot {name}: {runs} review run{'s' if runs != 1 else ''} removed from the dashboard and the review memory "
+              f"(your files and commits were not touched)")
     return 0
 
 

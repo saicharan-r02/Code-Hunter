@@ -101,7 +101,7 @@ class Repository:
                 return cls(cur)
             parent = os.path.dirname(cur)
             if parent == cur:
-                raise GitError("not a git repository (or any of the parent directories): .git")
+                raise GitError("not a hunt repository (or any of the parent directories). Start one here with: hunt init")
             cur = parent
 
     # -------------------------------------------------------------- config
@@ -267,7 +267,7 @@ class Repository:
             with open(os.path.join(self.git_dir, "HEAD")) as f:
                 content = f.read().strip()
         except FileNotFoundError:
-            raise GitError("not a git repository: missing HEAD") from None
+            raise GitError("not a hunt repository: the .git folder has no HEAD file (damaged?)") from None
         return content[5:].strip() if content.startswith("ref: ") else None
 
     def head_sha(self) -> str | None:
