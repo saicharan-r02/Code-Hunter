@@ -351,8 +351,10 @@ hunt status                           # Your branch is up to date with 'origin/m
 hunt host list                        # every repository on the server
 ```
 
-Open the dashboard and select **Your server**: the repositories, their newest commit, commands to copy and the latest
-pushes. `hunt clone http://localhost:8765/Isai/shop C:\shop-copy` makes a copy with the whole history; real `git clone` works with the
+Open the dashboard and select **Your server**: the repositories, their newest commit and the latest pushes. Click a
+repository to open its page: an empty one shows the complete setup steps (like GitHub's "Quick setup"), each with a Copy
+button. The list *Not on your server yet* shows projects that were reviewed but never pushed, with a button that creates
+the repository and shows the steps. `hunt clone http://localhost:8765/Isai/shop C:\shop-copy` makes a copy with the whole history; real `git clone` works with the
 same address. Rules: the address is plain `http` (no `https`), history can't be rewritten by a push, and an `owner/name` uses
 letters, digits, `.`, `_`, `-`. Set `CODEHUNTER_API_TOKEN` before `hunt serve` if other people can reach your computer, and give
 the same value to pushing windows as `$env:CODEHUNTER_TOKEN`.

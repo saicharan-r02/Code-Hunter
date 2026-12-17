@@ -104,8 +104,13 @@ hunt clone http://localhost:8765/Isai/demo C:\demo-copy   # a new folder with th
 hunt host list                                      # the repositories on this server (also: create, delete)
 ```
 
-The dashboard has a **Your server** page (the button next to *Reviews*): every repository, its latest commit, commands
-to copy, and the newest pushes.
+The dashboard has a **Your server** page (the button next to *Reviews*), like the account page on GitHub: every repository,
+its latest commit and the newest pushes. Click a repository to open its own page. An empty repository shows the full
+setup steps (go to the folder, `hunt init`, your name, `hunt add .`, `hunt commit`, `hunt remote add origin`, `hunt push -u`,
+`hunt status`), each with a Copy button, like GitHub's "Quick setup". A repository with commits shows its branches and the
+commands to clone it or connect a folder. A list called *Not on your server yet* shows the projects from the Reviews
+page that have nothing pushed here, and one button creates the repository for them. The **New repository** form creates
+an empty one and opens its setup steps.
 
 * **Address**: `http://localhost:8765/<owner>/<name>`. Owner and name use letters, digits, `.`, `_` and `-`.
   A `.git` ending on the name is ignored. It is plain `http`: `https` needs a certificate, which hunt does not make, and

@@ -176,15 +176,21 @@ export default function App() {
   const [booted, setBooted] = useState(false);
   const [pulse, setPulse] = useState("");
   const [theme, setThemeState] = useState(getTheme);
-  const [view, setViewState] = useState(() => (window.location.hash === "#server" ? "server" : "reviews"));
+  const [view, setViewState] = useState(() => (window.location.hash.startsWith("#server") ? "server" : "reviews"));
   const wanted = useRef("");
   const panel = useRef(null);
 
   const setTheme = (t) => { applyTheme(t); setThemeState(t); };
   const setView = (v) => {
     setViewState(v);
-    try { window.history.replaceState(null, "", v === "server" ? "#server" : window.location.pathname + window.location.search); } catch { /* the address bar is only a convenience */ }
+    if (v === "server") { window.location.hash = "#server"; return; }
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch { /* the address bar is only a convenience */ }
   };
+  useEffect(() => {
+    const on = () => setViewState(window.location.hash.startsWith("#server") ? "server" : "reviews");
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
 
   const fail = useCallback((e) => {
     if (e instanceof ApiError && e.status === 401) setNeedToken(true);

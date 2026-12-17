@@ -399,7 +399,10 @@ hunt host list
 **You should see** `* [new branch]      main -> main` from the push (the first push creates the repository `Isai/demo`),
 `Your branch is up to date with 'origin/main'` from `status`, the address `http://localhost:8765/Isai/demo` (never
 github.com) from `remote -v`, and `Isai/demo` in the list. Open the dashboard and select **Your server** (next to
-*Reviews*): the repository, its newest commit, commands to copy, and the push you just made.
+*Reviews*): the repository, its newest commit and the push you just made. Click `Isai/demo` for its own page (branches,
+commands to clone it). A repository that is still empty, such as one made with **New repository**, opens a page with every
+setup step and a Copy button for each. Projects you reviewed but did not push yet are listed under *Not on your server yet*,
+with a button that creates the repository for them.
 
 Now clone it into a new folder, to prove the history came through:
 
