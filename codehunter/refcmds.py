@@ -19,7 +19,7 @@ from .commands import _walk_history, open_repo, rel_paths
 from .errors import GitError
 from .history import ancestors, is_ancestor, merge_bases
 from .objects import parse_tree, split_ident
-from .repo import ZERO, check_ref_name
+from .repo import ZERO, check_ref_name, is_dotgit
 from .util import out, quote_path
 
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -271,7 +271,7 @@ def cmd_check_ignore(args) -> int:
     tracked = set(repo.load_index().entries)
     hit = False
     for raw, rel in zip(paths, rel_paths(repo, paths)):
-        if not rel or rel in tracked or rel == ".git" or rel.startswith(".git/"):
+        if not rel or rel in tracked or any(is_dotgit(part) for part in rel.split("/")):
             continue
         if repo.ignore.is_ignored(rel, os.path.isdir(repo.abs_path(rel))):
             hit = True

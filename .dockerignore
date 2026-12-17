@@ -1,4 +1,5 @@
 .git
+.hunt
 .codehunter
 __pycache__
 *.py[cod]

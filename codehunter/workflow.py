@@ -417,7 +417,7 @@ def cmd_config(args) -> int:
         repo = None
         if not args.use_global:
             raise
-    global_path = os.path.expanduser("~/.gitconfig")
+    global_path = cfgmod.global_config_path()
     local_path = os.path.join(repo.git_dir, "config") if repo else None
 
     if args.list_all:

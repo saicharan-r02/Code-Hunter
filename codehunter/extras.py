@@ -12,7 +12,7 @@ from .commands import _walk_history, open_repo, rel_paths, short
 from .errors import GitError
 from .history import ancestors
 from .objects import split_ident
-from .repo import validate_path
+from .repo import is_dotgit, validate_path
 from .util import out, out_bytes, quote_path
 
 
@@ -93,7 +93,7 @@ def _clean_candidates(repo, index, include_ignored: bool):
     def walk(rel_dir: str):
         base = repo.abs_path(rel_dir) if rel_dir else repo.work_tree
         for e in sorted(os.scandir(base), key=lambda x: x.name):
-            if e.name == ".git":
+            if is_dotgit(e.name):
                 continue
             rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
             is_dir = e.is_dir(follow_symlinks=False)

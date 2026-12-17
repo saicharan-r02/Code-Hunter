@@ -17,7 +17,7 @@ from . import analysis
 from .chunks import chunk_file
 from .embeddings import HashingEmbedder
 
-SKIP_DIRS = {"node_modules", "vendor", "dist", "build", ".git", "__pycache__", ".venv", "venv", "site-packages", ".tox", "target", "migrations"}
+SKIP_DIRS = {"node_modules", "vendor", "dist", "build", ".git", ".hunt", "__pycache__", ".venv", "venv", "site-packages", ".tox", "target", "migrations"}
 MAX_EMBED_CHARS = 6000
 
 

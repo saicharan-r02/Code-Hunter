@@ -10,11 +10,11 @@ You can stop at any level; the earlier ones are enough to use the project.
 | 1 | The Git engine works (the 7 CodeCrafters stages and more) | nothing extra |
 | 2 | `commit`, `status` and `scan` report unused code and duplicates, with no setup | nothing extra |
 | 3 | The model-backed review is installed, and **`hunt selftest`** passes | `pip install` (free) |
-| 4 | Reviews, "only changed files", `log --reviews`, the dashboard and automatic review, by hand | Level 3 |
+| 4 | Reviews, "only changed files", `log --reviews`, the dashboard, automatic review, and your own server for test folders, by hand | Level 3 |
 | 5 | A real local model reviews your code | Ollama (free) |
 | 6 | PostgreSQL + pgvector memory, and Redis + Celery workers reviewing in parallel | Docker Desktop (free) |
 | 7 | A GitHub push starts a review | a free GitHub account, a tunnel |
-| 8 | The project's own 517 unit tests | Level 3 |
+| 8 | The project's own 559 unit tests | Level 3 |
 
 Everything here is free. No API key is needed anywhere (the optional hosted-model support was not added).
 Commands are for **Windows PowerShell**; Mac/Linux notes are at the end.
@@ -68,7 +68,7 @@ hunt selfcheck
 ```
 
 This runs the 7 CodeCrafters stages the way their tester does, compares CodeHunter with real git, and checks the secret
-guard. **You should see** `✓ Stage 1` to `✓ Stage 7`, then two `✓ Bonus` lines, and `7 of 7 stages passed`. Stage 7 (clone) needs
+guard. **You should see** `✓ Stage 1` to `✓ Stage 7`, then three `✓ Bonus` lines (the last one proves `.git` is left alone), and `7 of 7 stages passed`. Stage 7 (clone) needs
 the internet. Offline, run `hunt selfcheck --offline`: Stage 7 shows `-` (skipped) and the last line is
 `6 of 7 stages passed (1 skipped)`, which is also a pass. Without real git installed the "real git" comparisons are
 skipped, which is fine.
@@ -87,9 +87,49 @@ hunt log --oneline
 hunt status
 ```
 
-**You should see:** `Initialized git directory`, then `[main (root-commit) xxxxxxx] first commit`, a one-line log with
-your message, and a clean status. If you have real git, `git log --oneline` and `git fsck` in the same folder agree
-(CodeHunter and git read each other's repositories).
+**You should see:** `Initialized empty hunt repository in C:\scratch\.hunt`, then `[main (root-commit) xxxxxxx] first commit`,
+a one-line log with your message, and a clean status. hunt keeps its repository in its own `.hunt` folder and never
+touches a `.git` folder. If you have real git, `git --git-dir=.hunt log --oneline` and `git --git-dir=.hunt fsck` agree
+(the format inside `.hunt` is Git's, so git can read it).
+
+Set your name once for every project (this writes hunt's own `~\.huntconfig`, never git's `~\.gitconfig`):
+
+```powershell
+hunt config --global user.name "Your Name"
+hunt config --global user.email "you@example.com"
+```
+
+### Which folder does hunt use? Two kinds of project
+
+* **hunt's own projects** (`C:\scratch`, `C:\demo`, `C:\shop`, anything you test in): hunt uses its own `.hunt` folder, as
+  above. They are pushed to your own hunt server (Level 4, Test 5), never to GitHub.
+* **Your main project** (`C:\Code-Hunter`, the one you push to GitHub) is managed by real **`git`**. hunt never uses its `.git`
+  folder, never changes it and never pushes it. Use `git` there:
+
+```powershell
+cd C:\Code-Hunter
+git status
+git add .
+git commit -m "your message"
+git push origin main
+```
+
+  The first push opens a GitHub sign-in window (Git Credential Manager, part of Git for Windows). Never use `--force`.
+
+If you run a repository command of hunt in `C:\Code-Hunter` (`hunt status`, say), it stops with `not a hunt repository` and
+`There is a .git folder in C:\Code-Hunter. hunt does not use it and does not change it`. That is correct. These hunt
+commands still work there because they need no repository: `hunt --version`, `hunt doctor`, `hunt selftest`,
+`hunt selfcheck`, `hunt scan --worktree`.
+
+If an older version of hunt left things behind, clean them once:
+
+```powershell
+Remove-Item -Recurse -Force C:\Code-Hunter\.hunt -ErrorAction SilentlyContinue      # made by `hunt adopt` or `hunt init` in that folder
+Remove-Item "$env:USERPROFILE\.codehunter\git-folders.txt" -ErrorAction SilentlyContinue   # list written by `hunt use-git` (fix6)
+hunt forget --all                                                                    # only if C:\Code-Hunter shows on the dashboard
+```
+
+(`hunt forget --all` takes **every** repository off the dashboard; your files and commits are not touched.)
 
 ---
 
@@ -224,13 +264,14 @@ Python 3.13.x; temporary folder C:\Users\you\AppData\Local\Temp\codehunter-selft
   ✓    fixing a finding         fixed a.py: its unused-import and unused-variable findings are gone (2 file(s) reviewed)
   ✓    auto on / off            install/remove works, and codehunter runs a post-commit hook after `commit`
   ✓    dashboard + webhook      dashboard, API and webhook answered on port 42219; unsigned and foreign requests were refused
+  ✓    your own server          pushed the project to hunt's own server (port 43419), cloned it back: same commit 300be42; no GitHub involved
 
  Optional parts (your real settings; skipped when not set up)
   -    real Ollama model        Ollama is not running, so reviews use the built-in rules. For a real model: install Ollama, then ...
   -    Redis + workers          Redis is not running at redis://localhost:6379/0, so reviews run in threads. To test the queue: ...
   -    PostgreSQL + pgvector    using SQLite, the default. To test PostgreSQL + pgvector set CODEHUNTER_DATABASE_URL (see the RUNBOOK)
 
-13 passed, 3 skipped, 0 failed in 10s.
+14 passed, 3 skipped, 0 failed in 11s.
 Everything that could be checked on this computer works. Skipped parts are optional.
 ```
 
@@ -251,6 +292,7 @@ What each check proves:
 | fixing a finding | after you fix a problem, it disappears from the report |
 | auto on / off | the post-commit hook installs and removes, and CodeHunter runs it after `commit` (needs `sh`; Git for Windows has it) |
 | dashboard + webhook | the web dashboard and API answer; an unsigned or foreign request is refused |
+| your own server | the sample project is pushed to hunt's own server (`hunt serve`) and cloned back with the same commit id, with no GitHub involved |
 
 Read the result like this: **`0 failed` means everything that could be checked here works.** `skip` is not a failure
 (that part is not set up). A `FAIL` line says what went wrong; the usual ones are in "When something is different"
@@ -337,6 +379,41 @@ hunt reviews
 The commit returns at once and a background review starts. After a few seconds `hunt reviews` lists a new review of
 that commit. `hunt auto off` stops it. (It uses a git hook, which needs `sh` from Git for Windows.)
 
+**Test 5: your own server, so test folders never go to GitHub.** `hunt serve` also hosts repositories. In one window:
+
+```powershell
+hunt serve
+```
+
+Leave it open. In a second window, push the demo project to it:
+
+```powershell
+cd C:\demo
+hunt remote add origin http://localhost:8765/Isai/demo
+hunt push -u origin main
+hunt status
+hunt remote -v
+hunt host list
+```
+
+**You should see** `* [new branch]      main -> main` from the push (the first push creates the repository `Isai/demo`),
+`Your branch is up to date with 'origin/main'` from `status`, the address `http://localhost:8765/Isai/demo` (never
+github.com) from `remote -v`, and `Isai/demo` in the list. Open the dashboard and select **Your server** (next to
+*Reviews*): the repository, its newest commit, commands to copy, and the push you just made.
+
+Now clone it into a new folder, to prove the history came through:
+
+```powershell
+cd C:\
+hunt clone http://localhost:8765/Isai/demo C:\demo-copy
+cd C:\demo-copy
+hunt log --oneline
+```
+
+(`hunt adopt http://localhost:8765/Isai/demo` does the same for a folder that already has the files.) Do the same for
+`C:\shop` with `Isai/shop`. If you have real git, it can use the same address: `git clone http://localhost:8765/Isai/demo C:\demo-git`.
+The repositories are kept in `~\.codehunter\hosted`. To delete one: `hunt host delete Isai/demo`.
+
 ---
 
 ## Level 5: a real local model (Ollama)
@@ -421,7 +498,7 @@ hunt serve
 ```
 
 In GitHub: your repository, Settings, Webhooks, Add webhook: Payload URL `https://<tunnel address>/webhook/github`,
-Content type `application/json`, the same secret, "Just the push event". After `hunt push`, the dashboard shows a new
+Content type `application/json`, the same secret, "Just the push event". After you push to that GitHub repository, the dashboard shows a new
 review of the pushed commit.
 
 **Test the webhook without GitHub** (this sends a correctly signed "ping" to your own server; a wrong secret must be
@@ -441,14 +518,14 @@ that is the pass). `hunt selftest` checks the same signature rule automatically.
 
 ---
 
-## Level 8: the project's own unit tests (517 of them)
+## Level 8: the project's own unit tests (559 of them)
 
 ```powershell
 cd C:\Code-Hunter
 python -m unittest discover -s tests
 ```
 
-It takes about 9 minutes on Linux. **You should see** `OK` at the end, possibly with `(skipped=N)`: tests that need
+It takes about 13 minutes on Linux. **You should see** `OK` at the end, possibly with `(skipped=N)`: tests that need
 PostgreSQL, Redis or the internet skip themselves when those are missing. `FAILED` means a real difference: copy the first
 failure and send it to me.
 
@@ -478,7 +555,8 @@ Tick these off. If every line passes, the combined project works on your laptop.
 | 4 | `hunt selftest` | `0 failed` |
 | 5 | `hunt review` twice | second one: `0 of 3 files need a review` and `no new run was added` (the dashboard keeps one row) |
 | 6 | change a file, commit, `hunt review` | `1 of 3 files need a review` |
-| 7 | `hunt serve`, open the address | the dashboard shows runs, findings, a helper |
+| 7 | `hunt serve`, open the address | the dashboard shows runs, findings, a helper; **Your server** lists the pushed repositories |
+| 7b | in `C:\demo`: `hunt remote add origin http://localhost:8765/Isai/demo`, `hunt push -u origin main` | `* [new branch] main -> main`, then `hunt status` says `up to date with 'origin/main'` |
 | 8 | `hunt auto on`, commit | a review of that commit appears in `hunt reviews`; `hunt log --reviews` shows it under the commit |
 | 9 | Ollama running, `hunt selftest` | `real Ollama model` line is `✓` |
 | 10 | Docker Postgres + Redis + `hunt worker`, `hunt selftest` | the `Redis + workers` and `PostgreSQL + pgvector` lines are `✓` |
@@ -500,6 +578,10 @@ Tick these off. If every line passes, the combined project works on your laptop.
 | "refused: model server is not local" | `CODEHUNTER_OLLAMA_URL` points elsewhere | point it at `http://localhost:11434`, or set `CODEHUNTER_ALLOW_REMOTE=1` on purpose |
 | the dashboard window shows nothing | normal: it only prints one line at the start | open the address it printed |
 | webhook answers 401 | the secret differs from the one on the server | use the same `CODEHUNTER_WEBHOOK_SECRET` on both sides |
+| `not a hunt repository` and a line `There is a .git folder in ...` | hunt never uses `.git`; that folder is managed by real git | main project: use `git` there; to start hunt from a remote copy: `hunt adopt <url>`; a new hunt project: `hunt init` |
+| push to `http://localhost:8765/...` says `connection refused` | `hunt serve` is not running | start it in another window and leave it open |
+| push to your server says `401` | the server was started with `CODEHUNTER_API_TOKEN` | set `$env:CODEHUNTER_TOKEN` to the same value in the pushing window |
+| push to your server says `rejected` (non-fast-forward) | the server keeps history safe: someone pushed first | `hunt pull`, then push again (never needed to force) |
 | a Python file shows no findings and a parse error | the file is not valid Python 3 | fix the syntax; the error names the line |
 
 Send me anything unexpected as **the full text of the command's output**, plus `python --version` and which

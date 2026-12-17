@@ -10,6 +10,8 @@ import unittest
 
 from helpers import GitTestCase
 
+REPO_DIR = os.environ["CODEHUNTER_REPO_DIR"]       # helpers sets it: .git for the compat run, .hunt when asked
+
 A = ("import os\n\n\ndef total(rows, tax):\n    unused_total = 0\n    subtotal = 0\n    for row in rows:\n        subtotal += row.price * row.qty\n"
      "    if subtotal > 100:\n        subtotal -= 10\n    return subtotal * (1 + tax)\n")
 B = ("def cost(items, vat):\n    amount = 0\n    for item in items:\n        amount += item.price * item.qty\n    if amount > 100:\n"
@@ -193,10 +195,10 @@ class ReviewCli(GitTestCase):
         self.assertEqual(runs[0]["commit_sha"], head)
         self.assertLess(started, time.time())
         self.assertIn("automatic review is off", self.pg_out("auto", "off"))
-        self.assertFalse(os.path.exists(os.path.join(self.work, ".git", "hooks", "post-commit")))
+        self.assertFalse(os.path.exists(os.path.join(self.work, REPO_DIR, "hooks", "post-commit")))
 
     def test_hook_install_never_overwrites_someone_elses_hook(self):
-        path = os.path.join(self.work, ".git", "hooks", "post-commit")
+        path = os.path.join(self.work, REPO_DIR, "hooks", "post-commit")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             f.write("#!/bin/sh\necho mine\n")

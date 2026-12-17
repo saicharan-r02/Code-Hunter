@@ -3,16 +3,10 @@ import { ApiError, get, post, setToken } from "./api.js";
 import { prefersReducedMotion, useCountUp } from "./hooks.js";
 import { applyTheme, getTheme } from "./theme.js";
 import Terrain, { ScanGrid } from "./Terrain.jsx";
+import { ago, plural } from "./format.js";
+import ServerView from "./ServerView.jsx";
 import { DuplicatesView, FilesView, FindingsView, KINDS, Mark, SimilarView } from "./views.jsx";
 
-const ago = (seconds) => {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - seconds));
-  if (s < 45) return "just now";
-  const units = [["day", 86400], ["hour", 3600], ["minute", 60]];
-  for (const [name, size] of units) if (s >= size) { const n = Math.round(s / size); return `${n} ${name}${n > 1 ? "s" : ""} ago`; }
-  return "just now";
-};
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const findingsOf = (run) => Object.values((run.summary && run.summary.by_kind) || {}).reduce((a, b) => a + b, 0);
 
 // Contour lines, like the ones on a survey map. Drawn once from a few seeds: the page's one quiet background.
@@ -182,10 +176,15 @@ export default function App() {
   const [booted, setBooted] = useState(false);
   const [pulse, setPulse] = useState("");
   const [theme, setThemeState] = useState(getTheme);
+  const [view, setViewState] = useState(() => (window.location.hash === "#server" ? "server" : "reviews"));
   const wanted = useRef("");
   const panel = useRef(null);
 
   const setTheme = (t) => { applyTheme(t); setThemeState(t); };
+  const setView = (v) => {
+    setViewState(v);
+    try { window.history.replaceState(null, "", v === "server" ? "#server" : window.location.pathname + window.location.search); } catch { /* the address bar is only a convenience */ }
+  };
 
   const fail = useCallback((e) => {
     if (e instanceof ApiError && e.status === 401) setNeedToken(true);
@@ -275,7 +274,11 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="brand"><Logo /><span className="brand-name">CodeHunter</span></div>
-        {repos.length > 0 && (
+        <nav className="views" aria-label="Pages">
+          <button type="button" className="view" aria-current={view === "reviews" ? "page" : undefined} onClick={() => setView("reviews")}>Reviews</button>
+          <button type="button" className="view" aria-current={view === "server" ? "page" : undefined} onClick={() => setView("server")}>Your server</button>
+        </nav>
+        {view === "reviews" && repos.length > 0 && (
           <label className="pick">Repository
             <select value={repoId} onChange={(e) => { wanted.current = ""; setRunId(""); setReport(null); setNotice(null); setQuery(""); setRepoId(e.target.value); }}>
               {repos.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -291,26 +294,30 @@ export default function App() {
           )}
         </div>
         <ThemeButton theme={theme} onChange={setTheme} />
-        <button type="button" className="btn btn-primary" onClick={() => reviewNow()} disabled={!repoId || starting || running}>
-          {running ? "Reviewing..." : "Review now"}
-        </button>
+        {view === "reviews" && (
+          <button type="button" className="btn btn-primary" onClick={() => reviewNow()} disabled={!repoId || starting || running}>
+            {running ? "Reviewing..." : "Review now"}
+          </button>
+        )}
       </header>
 
-      {notice && !running && (
+      {view === "reviews" && notice && !running && (
         <div className="notice" role="status">
           <span>Already reviewed: nothing has changed since commit <code>{notice.commit.slice(0, 7)}</code> was reviewed {ago(notice.at)}, so no new review was started. Commit your changes first, or review the same commit again.</span>
           <button type="button" className="btn btn-quiet" onClick={() => reviewNow(true)} disabled={starting}>Review again anyway</button>
         </div>
       )}
       {error && <div className="banner" role="alert">{error}<button type="button" className="btn btn-quiet" onClick={() => { setError(""); loadAll(); }}>Try again</button></div>}
-      {running && current && (
+      {view === "reviews" && running && current && (
         <div className="progress" role="progressbar" aria-valuemin="0" aria-valuemax={current.total} aria-valuenow={current.done}>
           <div className="progress-bar" style={{ width: `${current.total ? (100 * current.done) / current.total : 0}%` }} />
           <span className="progress-text">Reviewing file {Math.min(current.done + 1, current.total)} of {current.total}</span>
         </div>
       )}
 
-      {booted && !repos.length && !error && (
+      {view === "server" && booted && <ServerView onError={fail} />}
+
+      {view === "reviews" && booted && !repos.length && !error && (
         <main className="welcome">
           <EmptyMap />
           <h1 className="welcome-title">No repository has been reviewed yet</h1>
@@ -320,7 +327,7 @@ export default function App() {
         </main>
       )}
 
-      {repos.length > 0 && (
+      {view === "reviews" && repos.length > 0 && (
         <div className="layout">
           <nav className="rail" aria-label="Reviews of this repository">
             <h2 className="rail-title">Reviews</h2>

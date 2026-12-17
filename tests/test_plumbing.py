@@ -7,6 +7,10 @@ from helpers import GitTestCase
 
 
 class InitTests(GitTestCase):
+    def setUp(self):
+        super().setUp()
+        self.env["CODEHUNTER_REPO_DIR"] = ".git"        # these tests compare with real git, which looks in .git
+
     def test_init_creates_a_repository_git_accepts(self):
         self.work = self.new_dir()
         proc = self.pg("init")

@@ -38,7 +38,7 @@ class Healthy(GitTestCase):
         self.assertEqual(proc.returncode, 0, out)
         self.assertIn("0 failed", out)
         for label in ("the 7 stages", "init, add, commit, log", "commit and status", "scan", "review + helper function", "log and show",
-                      "nothing changed", "one file changed", "fixing a finding", "auto on / off", "dashboard + webhook"):
+                      "nothing changed", "one file changed", "fixing a finding", "auto on / off", "dashboard + webhook", "your own server"):
             self.assertRegex(line_for(out, label), r"^\s+(✓|ok)\s", label)
         self.assertIn("skipped by --quick", out)
 
@@ -54,7 +54,8 @@ class Healthy(GitTestCase):
         code, out = run_selftest(keep=True)
         self.assertEqual(code, 0)
         folder = next(l for l in out.splitlines() if "were kept in" in l).split("kept in ")[1].strip()
-        self.assertTrue(os.path.isdir(os.path.join(folder, "project", ".git")))
+        project = os.path.join(folder, "project")
+        self.assertTrue(os.path.isdir(os.path.join(project, ".git")) or os.path.isdir(os.path.join(project, ".hunt")))
         shutil.rmtree(folder, ignore_errors=True)
 
 

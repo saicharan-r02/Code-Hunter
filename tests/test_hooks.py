@@ -1,4 +1,4 @@
-"""codehunter runs .git/hooks/post-commit after a commit, like git does."""
+"""codehunter runs <repository folder>/hooks/post-commit after a commit, like git does."""
 
 import os
 import stat
@@ -16,7 +16,7 @@ class PostCommit(GitTestCase):
         self.pg("add", ".")
 
     def hook(self, body, executable=True):
-        path = os.path.join(self.work, ".git", "hooks", "post-commit")
+        path = os.path.join(self.work, os.environ["CODEHUNTER_REPO_DIR"], "hooks", "post-commit")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", newline="\n") as f:
             f.write("#!/bin/sh\n" + body)
@@ -26,7 +26,7 @@ class PostCommit(GitTestCase):
     @unittest.skipIf(os.name == "nt", "needs the executable bit")
     def test_hook_runs_after_the_commit_with_the_new_commit_checked_out(self):
         self.hook(f'echo "$CODEHUNTER_HOOK $(git rev-parse HEAD 2>/dev/null || true)" > "{self.marker}"\n'
-                  f'cat .git/HEAD >> "{self.marker}"\n')
+                  f'cat {os.environ["CODEHUNTER_REPO_DIR"]}/HEAD >> "{self.marker}"\n')
         self.pg("commit", "-m", "first")
         text = self.slurp(self.marker)
         self.assertTrue(text.startswith("post-commit"))

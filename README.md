@@ -7,7 +7,7 @@ duplicated code, and writes the helper function that would replace each duplicat
 control system, it knows exactly which files a commit changed, so it only ever re-reviews those.
 
 It started as the [CodeCrafters "Build your own Git"](https://codecrafters.io/challenges/git) challenge and grew into a
-byte-compatible Git (74 commands, about 13,000 lines of Python) with the code reviewer built into the same engine.
+byte-compatible Git (77 commands, about 14,000 lines of Python) with the code reviewer built into the same engine.
 
 ## Why it is one program
 
@@ -59,6 +59,68 @@ commit bc8120d1dd8d...
     CodeHunter: 4 findings (1 dead-function, 1 duplicate, 1 unused-import, 1 unused-variable), run 2db1ccfa205d
 ```
 
+## Its own folder: `.hunt`, and never `.git`
+
+hunt is its own program, so it keeps its repository in its own folder, **`.hunt`**. It never reads, writes or lists a
+`.git` folder. The two never mix:
+
+| | hunt's projects (tests, samples, anything you try) | your main project (`C:\Code-Hunter`, pushed to GitHub) |
+|---|---|---|
+| Managed by | **hunt** (`hunt init`, `hunt commit`, ...) | **real git** (`git add`, `git commit`, `git push`) |
+| Repository folder | `.hunt` | `.git` |
+| Where it is pushed | the hunt server (`hunt serve`), on your computer | GitHub |
+| Settings for you | `~/.huntconfig` (`hunt config --global`) | `~/.gitconfig` (git's own) |
+
+* **A hunt project** (`C:\demo`, `C:\shop`, anything you test in): `hunt init` makes `.hunt`. Nothing about it touches
+  `.git` or github.com. Push it to your own hunt server instead (next section).
+* **The main Code-Hunter folder** is a normal git project. Use plain `git` there. Do not run hunt commands in it: hunt
+  answers "not a hunt repository" and changes nothing, because that folder has a `.git` and no `.hunt`.
+* **Start hunt on files that already have a remote copy** (keeps your files as they are): `hunt adopt <url>` makes `.hunt`,
+  downloads the history, stages that commit and changes none of your files. `<url>` is a hunt server address
+  (`hunt adopt http://localhost:8765/Isai/demo`) or a GitHub address. It never reads the `.git` next to it.
+* `.huntignore` is read after `.gitignore` in each folder, so it wins (it can un-ignore a file).
+* **Real git can read `.hunt` too, if you want a second opinion**: `git --git-dir=.hunt log`.
+* `CODEHUNTER_REPO_DIR=.git` exists only for the CodeCrafters tester (`your_program.sh` sets it) and for the old tests that
+  compare hunt with real git. You never need it. Only `.hunt` and `.git` are accepted.
+* Neither `.hunt` nor `.git` is ever added to a commit, reviewed or checked out.
+
+## Your own server: hunt as a small GitHub
+
+`hunt serve` is not only the dashboard. It also **hosts repositories**, so test folders have a remote that is not
+GitHub. It speaks Git's smart HTTP protocol, written in Python (no git program is run), so hunt and real `git` can both
+push to it, clone from it and pull from it.
+
+```powershell
+hunt serve                                          # leave this window open (dashboard + server on port 8765)
+```
+
+In a test folder, in a second window:
+
+```powershell
+hunt remote add origin http://localhost:8765/Isai/demo
+hunt push -u origin main                            # the first push creates the repository: Isai/demo
+hunt status                                         # Your branch is up to date with 'origin/main'
+hunt clone http://localhost:8765/Isai/demo C:\demo-copy   # a new folder with the whole history
+hunt host list                                      # the repositories on this server (also: create, delete)
+```
+
+The dashboard has a **Your server** page (the button next to *Reviews*): every repository, its latest commit, commands
+to copy, and the newest pushes.
+
+* **Address**: `http://localhost:8765/<owner>/<name>`. Owner and name use letters, digits, `.`, `_` and `-`.
+  A `.git` ending on the name is ignored. It is plain `http`: `https` needs a certificate, which hunt does not make, and
+  `https://Code-Hunter/...` is not a real address on your computer. To get a friendlier name, add `127.0.0.1 code-hunter` to
+  your hosts file and start the server with `CODEHUNTER_ALLOWED_HOSTS=code-hunter`; then `http://code-hunter:8765/Isai/demo` works.
+* **Where it keeps them**: `~/.codehunter/hosted/<owner>/<name>` (change it with `CODEHUNTER_HOSTED_DIR`). Each one is an
+  ordinary hunt repository, so `git --git-dir=<that folder>/.hunt fsck --strict` works on it.
+* **Safe by default**: a push that would rewrite history (non-fast-forward, or a moved tag) is refused, a pack with
+  missing objects is refused, and the default branch cannot be deleted. `CODEHUNTER_HOST_ALLOW_FORCE=1` allows forced pushes.
+  `CODEHUNTER_MAX_PUSH_MB` (default 200) limits the size of a push.
+* **Token**: with `CODEHUNTER_API_TOKEN` set, git and hunt must send it as the password (any user name works), for
+  example `$env:CODEHUNTER_TOKEN = "<that token>"` in the window that pushes. Without a token the server only listens on
+  this computer (127.0.0.1); `hunt serve --host 0.0.0.0` is refused unless a token is set.
+* Shallow clones (`--depth`) and partial clones are not supported by the server; real git says so clearly.
+
 ## Get started
 
 ```sh
@@ -106,12 +168,12 @@ Two levels, so the check is never in your way:
 
 ### Commands
 
-`hunt --help` lists all 74, grouped the way you meet them:
+`hunt --help` lists all 75, grouped the way you meet them:
 
 | Group | Commands |
 |---|---|
-| **Everyday Git** | `init` · `clone` · `add` · `commit` (`-a`, `--amend`, `--allow-empty`, `-F`, `--no-guard`, `--no-review`) · `status` · `diff` · `log` · `show` · `branch` · `switch` · `checkout` · `restore` · `reset` · `rm` · `mv` · `merge` · `rebase` · `cherry-pick` · `revert` · `stash` · `tag` · `describe` · `blame` · `grep` · `bisect` · `clean` · `shortlog` · `reflog` · `archive` · `config` |
-| **Remotes** | `remote` · `fetch` · `pull` · `push` · `ls-remote` |
+| **Everyday Git** | `init` · `clone` · `adopt` · `add` · `commit` (`-a`, `--amend`, `--allow-empty`, `-F`, `--no-guard`, `--no-review`) · `status` · `diff` · `log` · `show` · `branch` · `switch` · `checkout` · `restore` · `reset` · `rm` · `mv` · `merge` · `rebase` · `cherry-pick` · `revert` · `stash` · `tag` · `describe` · `blame` · `grep` · `bisect` · `clean` · `shortlog` · `reflog` · `archive` · `config` |
+| **Remotes** | `remote` · `fetch` · `pull` · `push` · `ls-remote` · `host` (list, create, delete the repositories on your hunt server) |
 | **Code review** | `scan` · `review` · `findings` · `reviews` · `index` · `watch` · `auto` · `serve` · `worker` · `doctor` · `selftest` |
 | **Project tools** | `guard` · `todo` · `tree` · `loc` · `changelog` · `release` · `recap` · `hotspots` · `health` · `undo` · `stats` · `selfcheck` · `version` |
 | **Plumbing** | `cat-file` · `hash-object` · `ls-tree` · `write-tree` · `commit-tree` · `ls-files` · `rev-parse` · `show-ref` · `symbolic-ref` · `update-ref` · `count-objects` · `check-ignore` · `fsck` · `rev-list` · `merge-base` |
@@ -126,7 +188,7 @@ commits only.
 | `hunt scan` | Quick offline scan of the latest commit (`--worktree` for uncommitted files). No database, no model. `--fail` exits 1 when something is found (for CI), `--json` for tools. |
 | `hunt review` | Index the commit and review the files that changed; prints findings and suggested helpers (`--code` shows them in full). `--force` reviews everything, `--executor celery|inline`. |
 | `hunt findings` / `reviews` | Print the latest review again / list the reviews so far and what the memory holds. |
-| `hunt serve` | Dashboard, JSON API and the GitHub webhook at http://127.0.0.1:8765 (this computer only unless `--host` and `CODEHUNTER_API_TOKEN`). |
+| `hunt serve` | Dashboard, JSON API, **your own Git server** (`http://127.0.0.1:8765/<owner>/<name>`) and the GitHub webhook (this computer only unless `--host` and `CODEHUNTER_API_TOKEN`). |
 | `hunt worker` | A Celery worker for the Redis queue. Start several, on one machine or many. |
 | `hunt watch` | Register this repository; `--remote owner/name` links it to GitHub pushes. |
 | `hunt auto on` / `off` | Review in the background after every `hunt commit`. |
@@ -170,23 +232,23 @@ $ hunt health
 Score: 94/100 (excellent)
 
 $ hunt --explain commit -m "second"          # learning mode: watch Git work
-  -> stored blob (6 bytes): sha1('blob 6\0' + content) = ce01362.. -> zlib -> .git/objects/ce/0136..
-  -> wrote the staging area (.git/index) with 1 entries
-  -> stored tree (34 bytes): sha1('tree 34\0' + content) = 78c7c8a.. -> zlib -> .git/objects/78/c7c8..
+  -> stored blob (6 bytes): sha1('blob 6\0' + content) = ce01362.. -> zlib -> .hunt/objects/ce/0136..
+  -> wrote the staging area (.hunt/index) with 1 entries
+  -> stored tree (34 bytes): sha1('tree 34\0' + content) = 78c7c8a.. -> zlib -> .hunt/objects/78/c7c8..
   -> stored commit (126 bytes): ...
   -> ref refs/heads/main now points at e0672db (a ref is just a file holding a commit id)
 ```
 
 ### The Git engine
 
-- **A small, readable, byte-compatible Git.** Repositories it creates are read by real `git`, and the other way round. Same commit ids, same object bytes, `git fsck --strict` clean.
-- **A real staging area.** `.git/index` is written in Git's binary v2 format (with merge-conflict stages), so real `git status` / `git diff` work on CodeHunter repositories.
-- **`.gitignore`** support (nested files, `**`, negation, directory-only rules).
+- **A small, readable, byte-compatible Git.** The format inside its `.hunt` folder is Git's own, so real `git` can read it (`git --git-dir=.hunt log`) and hunt can fetch from and push to any Git server. Same commit ids, same object bytes, `git fsck --strict` clean.
+- **A real staging area.** `.hunt/index` is written in Git's binary v2 format (with merge-conflict stages), so real git can read it too (`git --git-dir=.hunt status`).
+- **`.gitignore` and `.huntignore`** (nested files, `**`, negation, directory-only rules). Both are read; `.huntignore` is read last, so it wins.
 - **Revisions**: `HEAD~2`, `main^`, `v1.0^{tree}`, `HEAD:path/to/file`, `a..b`, abbreviated ids.
 - **Safe by default**: switching/merging refuses to overwrite uncommitted work or untracked files; `rm` and `branch -d` protect unsaved work; checkout refuses paths that would escape the repository.
 - **Packfile support**: reads packed repositories (both delta encodings), verifies checksums, and writes packs for `push`.
 - **A full round trip with a remote**: `clone`, `fetch`/`pull`, `push` with git-style output, refused (not forced) when a push would discard remote work.
-- **Credentials without leaking them**: in the URL or `CODEHUNTER_TOKEN`; sent as HTTP Basic auth, never printed, removed from the URL recorded in `.git/config`, dropped on cross-host redirects.
+- **Credentials without leaking them**: in the URL or `CODEHUNTER_TOKEN`; sent as HTTP Basic auth, never printed, removed from the URL recorded in `.hunt/config`, dropped on cross-host redirects.
 
 ## Setting it up
 
@@ -239,13 +301,14 @@ The CodeCrafters tester starts `app/main.py`. Copy this project's `codehunter/` 
 `codecrafters-git-python` checkout and put `stages/codecrafters_main.py` at `app/main.py` (GUIDE.md, Part D, has the
 two commands). Keep `.codecrafters/`, `codecrafters.yml` and `pyproject.toml`. `python -m app.main` and
 `uv run -m app.main` both work, and the review is only loaded when you run a review command, so the tester never
-touches it and needs none of its packages. Submitting stages 3 to 7 needs a CodeCrafters membership.
+touches it and needs none of its packages. The tester looks for the repository in `.git`, so `app/main.py` and
+`your_program.sh` set `CODEHUNTER_REPO_DIR=.git` for you; plain `hunt` keeps using `.hunt`. Submitting stages 3 to 7 needs a CodeCrafters membership.
 
 ### On Windows
 
 CodeHunter runs natively. Where Windows differs from Linux it does what real git does: `core.filemode=false` and
 `core.symlinks=false` are written at `init`, tracked files keep their recorded executable bit and a symlink falls back
-to a plain file holding its target, all text files it writes use LF, and paths such as `.git.`, `.GIT` or `git~1` are
+to a plain file holding its target, all text files it writes use LF, and paths such as `.git.`, `.GIT`, `git~1` or `.hunt` are
 refused at checkout. Python files saved with a byte-order mark (Notepad, Windows PowerShell 5) are analysed correctly.
 Redis has no official Windows build: run it with Docker (`docker run -p 6379:6379 redis:7`) or in WSL. Celery's default
 process pool does not work on Windows, so `hunt worker` uses threads there. The `post-commit` hook is run through
@@ -259,13 +322,14 @@ One package, `codehunter/`, one file per idea. The review modules sit beside the
 
 | File | What to learn there |
 |---|---|
-| `objects.py` | The object database: `<type> <size>\0<content>` → SHA-1 → zlib → `.git/objects/ab/cdef…`; trees, commits, tags |
+| `objects.py` | The object database: `<type> <size>\0<content>` → SHA-1 → zlib → `.hunt/objects/ab/cdef…`; trees, commits, tags |
 | `repo.py` | Refs, `HEAD`, packed-refs, identity, building trees, checking out a tree |
 | `commands.py` | The stages: `cmd_init`, `cmd_cat_file`, `cmd_hash_object`, `cmd_ls_tree`, `cmd_write_tree`, `cmd_commit_tree`, plus the everyday commands (`commit`, `status`, `show` and `log` also call the review below) |
 | `index.py` | The staging area's binary format, including the "racy git" timestamp rule |
 | `pack.py` | Packfiles: variable-length headers, delta instructions, the offset encoding Git calls "sneaky" |
 | `transport.py` | Smart HTTP: pkt-lines, ref discovery, credentials, `want`/`have`/`done`, side-band demultiplexing |
 | `clone.py`, `remote.py`, `push.py` | `clone`, remote bookkeeping, `fetch`, `pull`, and the receive-pack conversation for `push` |
+| `adopt.py`, `hosting.py` | `adopt`; the hunt server: repositories on disk, the upload-pack and receive-pack replies that `clone`, `fetch` and `push` talk to, and `hunt host` |
 | `merge3.py` + `workflow.py` | Three-way merge: stable-line anchors → per-hunk decisions → conflict markers and index stages |
 | `replay.py`, `stash.py` | The shared "apply a commit's change" engine behind `cherry-pick`, `revert` and `rebase`; stash as commits |
 | `history.py`, `refcmds.py` | Ancestry, merge-base, topological order; `rev-list`, `show-ref`, `update-ref`, `archive` ... |
@@ -278,12 +342,12 @@ One package, `codehunter/`, one file per idea. The review modules sit beside the
 | `indexer.py`, `store.py`, `chunks.py`, `embeddings.py` | The memory: the commit-vs-last-index plan by blob id, SQLite or PostgreSQL + pgvector, code chunks and embeddings |
 | `agent.py`, `llm.py`, `suggest.py`, `rollup.py`, `report.py` | The LangGraph review per file, the local model and its fallback, helper-function synthesis, the project-wide pass, the report |
 | `pipeline.py`, `celery_app.py`, `tasks.py`, `triggers.py`, `hooks.py` | Starting a review, the Redis/Celery workers and their thread-pool fallback, the push webhook, and git hooks |
-| `server.py` + `web/` | The dashboard, JSON API and webhook, and the React app |
+| `server.py` + `web/` | The dashboard, JSON API, git routes of the hunt server and webhook, and the React app |
 | `reviewlog.py`, `reviewcmds.py`, `settings.py`, `selftest.py` | Reading stored reviews back for `show`/`log`; the review commands; settings (all `CODEHUNTER_*` variables); the self-test |
 
 ## How it's verified
 
-`python3 -I -m unittest discover -s tests` runs **517 tests** (about nine minutes). Install `.[ai]` first, because the
+`python3 -I -m unittest discover -s tests` runs **559 tests** (about thirteen minutes). Install `.[ai]` first, because the
 review tests import LangGraph, LangChain and Celery; the ones that need Postgres/pgvector (`pip install pixeltable-pgserver`)
 or `redis-server` skip themselves when those are missing. Wherever real git can answer the same question, the tests run the
 *same operation through real git* and compare, instead of asserting hard-coded strings:
@@ -291,6 +355,8 @@ or `redis-server` skip themselves when those are missing. Wherever real git can 
 - **Identical commit ids.** The same `add`/`commit` sequence through CodeHunter and git (with a pinned clock) gives the same hash, so every blob, tree, mode and commit byte matches. Loose objects are byte-identical, and `git fsck --strict` passes on everything CodeHunter writes.
 - **Merge engine fuzz-tested** against `git merge-file` (1,500 random edit pairs while developing; the suite re-runs 300).
 - **Clone, fetch, pull and push** run offline against git's own `http-backend` served from a thread: delta-heavy history, annotated tags, symlinks, binary files, empty and missing remotes, corrupt packs, right/wrong/missing credentials. The server-side repository is checked with `git fsck --full --strict` after every push.
+- **The hunt server** (`tests/test_hosting.py`) is started in the test and used by hunt *and* by real `git` (push, clone, fetch, pull, many rounds, a 3 MB chunked push, tags, branch deletes, tokens). Non-fast-forward pushes, missing objects, damaged packs and path tricks (`../`) are refused, and `git fsck --full --strict` is run on the stored repository.
+- **`.hunt` and `.git`** (`tests/test_own_folder.py`): a `.git` folder next to a `.hunt` project is never read, written or listed (checked byte for byte), hunt refuses to work on a folder that has only a `.git`, and `adopt` leaves the `.git` next to it untouched.
 - **Rebase, cherry-pick, revert, stash, blame, bisect, archive and the plumbing commands** are driven side by side with git: same resulting commit ids, same output, same exit codes. `bisect` is checked step by step (same commit offered at every step, same culprit, skip handling, `run`).
 - **`log` filters, `show-ref`, `rev-list`, `merge-base`, `update-ref`, `symbolic-ref`** are compared with git on branchy histories.
 - **The project tools have no git equivalent**, so their tests use hand-computed expectations with a pinned clock (`CODEHUNTER_NOW`). `undo` is additionally checked by comparing the resulting repository (`fsck`, `status`, reflog) with git performing the equivalent reset.
@@ -308,7 +374,7 @@ real speed-ups depend on your hardware, because a local model usually saturates 
 
 ## Known limits (honest list)
 
-- **74 commands, not Git's 160.** Missing on purpose or not yet built: `worktree`, `submodule`, `sparse-checkout`, `notes`, `bundle`, `apply`/`format-patch`/`am`, `rebase -i`, `log --graph`, hooks other than `post-commit`, `gc`/`repack`, and the rest of the long tail.
+- **77 commands, not Git's 160.** Missing on purpose or not yet built: `worktree`, `submodule`, `sparse-checkout`, `notes`, `bundle`, `apply`/`format-patch`/`am`, `rebase -i`, `log --graph`, hooks other than `post-commit`, `gc`/`repack`, and the rest of the long tail.
 - **HTTP(S) remotes only**: no SSH, no `git://`, no credential helpers (use the URL or `CODEHUNTER_TOKEN`). `push` was tested against git's `http-backend`, not against GitHub itself (that needs your credentials).
 - `fetch`/`push` speak protocol v0 and do not use shallow or partial clones or push options; `push` sends whole objects (no deltas), so very large pushes are bigger than git's.
 - No rename detection in `diff`/`log`/`merge`. `merge` uses the first merge base (Git builds a virtual one when there are several) and refuses directory/file conflicts rather than resolving them.

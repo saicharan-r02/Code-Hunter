@@ -1,4 +1,4 @@
-"""Git hooks: scripts in .git/hooks that run at certain moments. codehunter runs ``post-commit`` after a commit.
+"""Git hooks: scripts in .hunt/hooks that run at certain moments. codehunter runs ``post-commit`` after a commit.
 
 Like git, a hook that fails does not undo the commit, and (on Linux/macOS) it only runs if the file is
 executable. Windows has no executable bit, so there the script is handed to ``sh`` (the one that comes with Git
@@ -27,7 +27,7 @@ def hook_path(repo: Repository, name: str = "post-commit") -> str:
 
 
 def has_hook(repo: Repository, name: str, mark: str) -> bool:
-    """True when .git/hooks/<name> exists and was written by the tool that left ``mark`` in it."""
+    """True when .hunt/hooks/<name> exists and was written by the tool that left ``mark`` in it."""
     path = hook_path(repo, name)
     if not os.path.exists(path):
         return False
@@ -36,7 +36,7 @@ def has_hook(repo: Repository, name: str, mark: str) -> bool:
 
 
 def install_hook(repo: Repository, name: str, script: str, mark: str, owner: str) -> str:
-    """Write .git/hooks/<name>. A hook somebody else wrote is never overwritten."""
+    """Write .hunt/hooks/<name>. A hook somebody else wrote is never overwritten."""
     path = hook_path(repo, name)
     if os.path.exists(path) and not has_hook(repo, name, mark):
         raise FileExistsError(f"{path} already exists and was not written by {owner}; add the line to it yourself")
@@ -87,7 +87,7 @@ def find_sh(which=shutil.which, env=None, is_file=os.path.isfile) -> str | None:
 
 
 def run_hook(repo: Repository, name: str, *args: str) -> int | None:
-    """Run .git/hooks/<name> if there is one. Returns its exit status, or None if nothing ran."""
+    """Run .hunt/hooks/<name> if there is one. Returns its exit status, or None if nothing ran."""
     path = os.path.join(repo.git_dir, "hooks", name)
     if not os.path.isfile(path):
         return None

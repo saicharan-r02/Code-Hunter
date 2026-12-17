@@ -10,6 +10,11 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Most tests put hunt and real git side by side in one folder, so they run in the compat mode that keeps the
+# repository in .git. tests/test_own_folder.py (and a few more) run hunt as the user runs it: with .hunt.
+# Set CODEHUNTER_REPO_DIR=.hunt to run the whole suite that way.
+os.environ.setdefault("CODEHUNTER_REPO_DIR", ".git")
 if ROOT not in sys.path:          # let tests import `app` however they are launched
     sys.path.insert(0, ROOT)
 

@@ -19,6 +19,9 @@ Written for **Windows + PowerShell**; Mac/Linux differences are noted where they
   computer, including the 7 stages, and it needs no account.
 * For one checklist that sets up, runs and **tests everything** level by level, with what each command should print,
   use **RUNBOOK.md** (next to this file).
+* **Two kinds of folder.** `C:\Code-Hunter` is your main project: real `git` manages it and pushes it to GitHub (Part D).
+  hunt never uses `.git`. Test folders such as `C:\demo` and `C:\shop` use hunt's own `.hunt` folder and are pushed to your own
+  hunt server, not to GitHub (Part C9).
 
 The plan: **A** set it up, **B** prove it works, **C** use it every day (Git and review together), **D** put it on your own
 GitHub, **E** decide what to do with your CodeCrafters folder, **F** make it bigger, **G** fix problems.
@@ -112,8 +115,8 @@ hunt selftest
 It builds a throw-away project **with CodeHunter itself** (your own files are untouched) and checks the whole program in
 the order you would use it: the 7 Git stages, commit and log (cross-checked with real git when it is installed), the
 findings that `commit` and `status` print, `scan`, the full review and its helper function, "nothing changed means nothing
-is reviewed again", "one file changed means one file is reviewed", fixing a finding, `log --reviews`, `auto on`, the dashboard
-and the webhook's signature check. Every line should be `✓`; `-` means an optional part (Ollama, Redis, PostgreSQL) is
+is reviewed again", "one file changed means one file is reviewed", fixing a finding, `log --reviews`, `auto on`, the dashboard,
+the webhook's signature check, and pushing the project to your own hunt server and cloning it back. Every line should be `✓`; `-` means an optional part (Ollama, Redis, PostgreSQL) is
 not set up, and `0 failed` at the end is the pass. RUNBOOK.md explains each line and how to turn the optional ones on.
 
 * `✗` means a check failed and the line says why. **Copy the whole output and send it to me** and I'll fix it.
@@ -329,51 +332,80 @@ hunt recap                               # what you did this week
 
 Everything is in `hunt --help`; every command also has its own help, e.g. `hunt release --help`.
 
+### C9. Test folders: push them to your own hunt server (not GitHub)
+
+Sample projects such as `C:\demo` and `C:\shop` should never go to your real GitHub repository. `hunt serve` is also a small
+Git server for them. Leave this running in one window:
+
+```powershell
+hunt serve
+```
+
+In the test folder (it uses hunt's own `.hunt` folder; `hunt init` made it):
+
+```powershell
+cd C:\shop
+hunt remote add origin http://localhost:8765/Isai/shop
+hunt push -u origin main              # the first push creates Isai/shop on your server
+hunt status                           # Your branch is up to date with 'origin/main'
+hunt host list                        # every repository on the server
+```
+
+Open the dashboard and select **Your server**: the repositories, their newest commit, commands to copy and the latest
+pushes. `hunt clone http://localhost:8765/Isai/shop C:\shop-copy` makes a copy with the whole history; real `git clone` works with the
+same address. Rules: the address is plain `http` (no `https`), history can't be rewritten by a push, and an `owner/name` uses
+letters, digits, `.`, `_`, `-`. Set `CODEHUNTER_API_TOKEN` before `hunt serve` if other people can reach your computer, and give
+the same value to pushing windows as `$env:CODEHUNTER_TOKEN`.
+
 ---
 
 ## Part D: Put it on your own GitHub
 
-Use `hunt` for this too: `hunt add`, `hunt commit` and `hunt push` work on the same `.git` folder that real git uses. `hunt push`
-is tested against git's own server code, and `hunt ls-remote` was checked against github.com, but a push to GitHub itself
-could not be tested here. If `hunt push` ever fails, `git push -u origin main` pushes the very same folder.
+Use real **`git`** for this, not `hunt`. `C:\Code-Hunter` is your main project and it already has a `.git` folder. hunt is the
+program you are building: it has its own `.hunt` folder and never uses `.git`, so it stays out of this folder and out of
+your GitHub repository. `hunt` is for your test folders (Part C9), where it pushes to its own server.
+Git for Windows (installed with Part A) gives you `git`. Never use `--force` on this repository.
 
 ### D1. Create the repository on GitHub
 
 1. Sign in at <https://github.com> and click **New repository**.
 2. Name it `codehunter`. Leave **README, .gitignore and license unticked** (the project already has them).
-3. Create it and copy the URL, like `https://github.com/YOUR_USERNAME/codehunter.git`.
+3. Create it and copy the URL, like `https://github.com/YOUR_USERNAME/codehunter`. (GitHub also shows it with `.git` at the end; both work, and hunt does not need the ending.)
 
 ### D2. Make your name show up in the license
 
 Open `C:\Code-Hunter\LICENSE` and change `The codehunter authors` to your name.
 
-### D3. Commit and push
+### D3. Commit and push (with `git`)
 
 ```powershell
 cd C:\Code-Hunter
-hunt remote -v                                  # is origin your GitHub repository?  (new project: hunt remote add origin URL)
-hunt status                                     # what changed
-hunt add .
-hunt commit -m "your message"
-$env:CODEHUNTER_TOKEN = "PASTE_YOUR_GITHUB_TOKEN_HERE"   # only for this window; never write it in a file or commit it
-hunt push -u origin main
+git status                                      # what changed (look for files that should not be there)
+git remote -v                                   # origin should be your GitHub repository
+git add .
+git commit -m "your message"
+git push origin main
 ```
 
-* `hunt push` has no browser sign-in. It needs a **personal access token**: GitHub, your picture, Settings, Developer
-  settings, Personal access tokens, a fine-grained token for this one repository with **Contents: Read and write**
-  (or a classic token with the `repo` scope). The token must belong to the owner of the repository (or a collaborator).
+* The first time, Git for Windows opens a **GitHub sign-in window** (Git Credential Manager). Sign in there. Nothing is
+  written into the project, and you do not paste a token anywhere.
 * A good push ends with a line like `3fd0d64..72578c5  main -> main`.
-* `authentication required ... [HTTP 401]` means the token is missing or wrong; `403` means this token may not write to that repository.
-* If hunt says it doesn't know who you are: `hunt config user.name "Your Name"` and `hunt config user.email "you@example.com"`.
+* If git says it doesn't know who you are: `git config --global user.name "Your Name"` and
+  `git config --global user.email "you@example.com"` (these are git's settings; hunt keeps its own in `~/.huntconfig`).
+* If the push is rejected because GitHub has newer commits: `git pull --rebase origin main`, then push again. Never `--force`.
+* Do not run `hunt init`, `hunt review`, `hunt watch` or `hunt auto on` in `C:\Code-Hunter`. If the folder shows up on the
+  dashboard, `hunt forget` inside it takes it off.
 
-### D4. Check the project is healthy
+### D4. Check the project before you push
 
 ```powershell
 cd C:\Code-Hunter
-hunt health
+hunt scan --worktree
 ```
 
-It should say **100/100 (excellent)**. codehunter checks itself with its own tools.
+`--worktree` reviews the files on disk, so it needs no hunt repository and does not touch `.git`. It should list no
+findings in the source (only duplicated blocks, mostly repeated set-up lines in the tests). For the full health score
+(`hunt health`, out of 100), run it inside a hunt project, such as `C:\demo`.
 
 ### D5. Make the GitHub page look good
 
@@ -439,7 +471,7 @@ from .util import out
 
 
 def cmd_hello(args) -> int:
-    repo = open_repo()                          # finds the .git folder, like every command
+    repo = open_repo()                          # finds the .hunt folder, like every command
     sha = repo.resolve_commit("HEAD")           # "HEAD", a branch, a tag or a short id all work
     commit = repo.read_commit(sha)
     out(f"{sha[:7]}  {commit.subject}")
@@ -490,7 +522,7 @@ When real git has an equivalent, test against it: use `Twin` (see `tests/test_lo
 **both** tools and compares. That is how codehunter got its byte-for-byte compatibility.
 Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 
-> The full suite (517 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
+> The full suite (559 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
 > **WSL**: run `wsl --install` once in an administrator PowerShell, restart, open "Ubuntu", then
 > `cd /mnt/c/codehunter && python3 -m unittest discover -s tests`. Day to day on plain Windows, `hunt selftest` is your test.
 
@@ -500,7 +532,7 @@ Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 git switch -c feature-name          # work on a branch
 # ... write the code and the test ...
 hunt selftest --quick              # still all green?
-hunt health                        # still 100/100?
+hunt scan --worktree               # still no findings?
 git add .
 git commit -m "feat: what you added"
 git push -u origin feature-name     # then open a pull request on GitHub, merge it
@@ -515,16 +547,16 @@ When you've added a few features: `hunt release --dry-run`, then `hunt release` 
 |---|---|---|---|
 | 1 | `hunt conflicts <branch>`: preview merge conflicts **before** merging | Unique: real Git can't do this without trying. The merge engine (`codehunter/merge3.py`) already exists | small |
 | 2 | `hunt sizes`: what's making the repository big | Unique; reuses the loops in `health.py` | small |
-| 3 | Hooks: run `.git/hooks/pre-commit` before `commit` | Real Git feature; about 20 lines in `cmd_commit` | small |
+| 3 | Hooks: run `.hunt/hooks/pre-commit` before `commit` | Real Git feature; about 20 lines in `cmd_commit` | small |
 | 4 | `log --graph` (draw branches as `* \|`) | The most-missed `log` option | medium |
 | 5 | Add `--stat` to `show` and `log -p` | Finishes the everyday set | medium |
 | 6 | Rename detection in `diff`/`log` | Makes history readable | medium |
 | 7 | A real Myers `diff` instead of Python's `difflib` | Matches git's hunks exactly | medium |
 | 8 | `rebase -i` (pick, squash, reword, drop) | The famous one; `codehunter/replay.py` does the hard part | medium/hard |
 | 9 | `worktree`, `bundle`, `format-patch` / `am` | More of Git's 160 commands | medium |
-| 10 | `hunt host`: serve a repository over smart HTTP so CodeHunter can be the Git server too (`serve` is already the dashboard) | Closes the loop of clone/push | hard |
-| 11 | Pack files on push and `gc` | Small pushes; real storage efficiency | hard |
-| 12 | SSH remotes | `git@github.com:...` URLs | hard |
+| 10 | Pack files on push and `gc` | Small pushes; real storage efficiency | hard |
+| 11 | SSH remotes | `git@github.com:...` URLs | hard |
+| 12 | HTTPS for the hunt server, shallow clones, and a web page to browse the files of a hosted repository | Makes the server closer to GitHub | hard |
 
 For each: write the test first (F2), compare with real git where possible, and update the command table in `README.md`.
 
@@ -548,7 +580,8 @@ For each: write the test first (F2), compare with real git where possible, and u
 | `python` is not recognized | Install Python (A1) and tick **Add to PATH**; or use `py -3` |
 | `hunt needs Python 3.11 or newer` | Install a newer Python from python.org |
 | `No module named 'codehunter'` | Start it as `python C:\Code-Hunter\codehunter\main.py ...` (the full path), not from a different project |
-| `fatal: not a hunt repository` | Run `hunt init` first, or `cd` into your project folder |
+| `fatal: not a hunt repository` | Run `hunt init` first, or `cd` into your project folder. If it also says `There is a .git folder in ...`: that folder is managed by real git, so use `git` there; a test folder needs `hunt init` |
+| Push to `http://localhost:8765/...` fails with `connection refused` | `hunt serve` is not running: start it in another window and leave it open |
 | `Author identity unknown` / commit asks who you are | `hunt config user.name "Your Name"` and `hunt config user.email "you@example.com"` |
 | Odd symbols instead of ✓ / → | Use **Windows Terminal**, or run `chcp 65001` first |
 | `selftest` / `selfcheck` stage 7 skipped | No internet or GitHub blocked: not a failure. `--offline` hides the note |
@@ -556,7 +589,7 @@ For each: write the test first (F2), compare with real git where possible, and u
 | `error: a package CodeHunter needs is missing` when you run `review` | `python -m pip install -e ".[ai]"` (A5). `scan`, `commit` and `status` never need it |
 | You do not want the `CodeHunter:` lines under `commit` or `status` | `hunt commit --no-review` for one commit, or `hunt config codehunter.review off` for the repository |
 | `git push` is rejected | `git pull --rebase origin main`, then push again |
-| `Remove-Item` can't delete `.git\objects\...` | Git marks objects read-only: `Remove-Item -Recurse -Force <folder>` |
+| `Remove-Item` can't delete `.hunt\objects\...` | Git marks objects read-only: `Remove-Item -Recurse -Force <folder>` |
 | Running both `hunt` and real `git` on one repository on Windows shows strange changes | Real git's `core.autocrlf` rewrites line endings, codehunter does not. In that repository: `git config core.autocrlf false` |
 
 ---
@@ -570,11 +603,11 @@ python -m pip install -e ".[ai]" ; hunt --version ; hunt doctor          # A4 + 
 hunt selftest                                                            # B1: proof, the whole program
 cd C:\demo ; hunt init ; hunt commit -m "x"                        # C1: commit prints findings
 hunt review ; hunt findings ; hunt serve                     # C3, C4: the full review and dashboard
+hunt remote add origin http://localhost:8765/Isai/demo ; hunt push -u origin main   # C9: a test folder goes to YOUR server
 cd C:\Code-Hunter
-hunt health                                                              # D4: 100/100
-git init -b main                                                               # D3: your own GitHub
-git add . ; git commit -m "feat: CodeHunter, Git plus a code reviewer"
-git remote add origin https://github.com/YOUR_USERNAME/codehunter.git
-git push -u origin main
+hunt scan --worktree                                                     # D4: the review of the files on disk
+git add . ; git commit -m "feat: CodeHunter, Git plus a code reviewer"   # D3: the main project is managed by real git
+git remote -v                                                            # origin = https://github.com/YOUR_USERNAME/codehunter
+git push origin main                                                     # GitHub sign-in window the first time, never --force
 # then: pick an idea from F4 or F5, build it (F1), test it (F2), commit, push, repeat
 ```

@@ -332,6 +332,54 @@ ul, ol { list-style: none; }
 @keyframes open-in { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--flag) 55%, transparent); border-color: var(--flag); } 100% { box-shadow: 0 0 0 14px transparent; } }
 
+/* ------------------------------------------------------------ page switch in the header */
+.views { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.view { background: none; border: 0; border-radius: 7px; padding: 5px 12px; cursor: pointer; color: var(--muted); font-weight: 600; transition: color 0.15s, background-color 0.15s; }
+.view:hover { color: var(--ink); }
+.view[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+
+/* ------------------------------------------------------------ your server: the repositories this server holds */
+.host { max-width: 860px; margin: 0 auto; padding: 32px 24px 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.host-title { font-size: 1.9rem; line-height: 1.1; letter-spacing: -0.02em; font-weight: 700; }
+.host-token { border-left: 3px solid var(--warn); padding-left: 12px; }
+.stake { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 18px; border: 1.5px dashed var(--contour); border-radius: 10px; background: var(--surface); }
+.stake-label { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.stake-url { font-size: 1.15rem; font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.stake-slot { color: var(--flag); }
+.host-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 18px; }
+.host-h { font-size: 1.05rem; font-weight: 700; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.plots { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.plot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: 8px; animation: settle 0.25s var(--ease); }
+.plot-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.plot-name { font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.plot-branch { font-family: var(--mono); font-size: 0.8rem; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.plot-meta { color: var(--muted); font-size: 0.85rem; margin-left: auto; }
+.plot-last { overflow-wrap: anywhere; }
+.plot-last-empty { color: var(--muted); }
+.plot-sha { font-family: var(--mono); font-size: 0.84rem; font-weight: 600; }
+.plot-who { color: var(--muted); font-size: 0.86rem; }
+.plot-cmds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.cmd { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 3px 3px 3px 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.cmd code { overflow-x: auto; white-space: nowrap; min-width: 0; }
+.cmd .btn { flex: none; }
+.host-empty { display: grid; gap: 10px; }
+.host-new { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.host-new .field { flex: 1; min-width: min(160px, 100%); }
+.host-new .field input { width: 100%; min-width: 0; }
+.host-problem { flex-basis: 100%; color: var(--warn); }
+.pushes { display: grid; grid-template-columns: minmax(0, 1fr); }
+.push { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: 4px 14px; align-items: baseline; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.push-repo { font-weight: 600; overflow-wrap: anywhere; }
+.push-ref { font-family: var(--mono); font-size: 0.86rem; color: var(--muted); overflow-wrap: anywhere; }
+.push-when { color: var(--muted); font-size: 0.85rem; text-align: right; }
+@media (max-width: 720px) {
+  .host { padding: 20px 16px 60px; }
+  .push { grid-template-columns: minmax(0, 1fr) auto; }
+  .push-ref, .push-what { grid-column: 1; }
+  .push-when { grid-column: 2; grid-row: 1; }
+  .plot-meta { margin-left: 0; flex-basis: 100%; }
+}
+
 @media (max-width: 960px) {
   .layout { grid-template-columns: 1fr; }
   .rail { position: static; max-height: none; padding: 16px 24px 0; }

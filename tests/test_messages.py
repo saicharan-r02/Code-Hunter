@@ -25,6 +25,7 @@ class NotARepository(GitTestCase):
                 self.assertNotIn("git repository", text)
 
     def test_init_message_stays_exactly_as_the_codecrafters_tester_expects(self):
+        self.env["CODEHUNTER_REPO_DIR"] = ".git"        # the tester looks for .git; plain `hunt init` prints its own sentence (test_own_folder)
         self.assertEqual(self.pg("init").stdout, b"Initialized git directory\n")
 
     def test_scan_still_works_outside_a_repository(self):

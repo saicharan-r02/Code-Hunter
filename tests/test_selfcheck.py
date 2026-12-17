@@ -21,6 +21,7 @@ class SelfcheckTests(GitTestCase):
         self.assertIn("6 of 7 stages passed (1 skipped)", text)
         self.assertNotIn("✗", text)
         self.assertIn("same ids as git", text)
+        self.assertIn("own .hunt folder", text)
 
     def test_passes_without_real_git(self):
         proc = self.selfcheck("--offline", "--no-git")
@@ -28,7 +29,7 @@ class SelfcheckTests(GitTestCase):
         self.assertEqual(proc.returncode, 0, text + proc.stderr.decode())
         self.assertIn("real git not used", text)
         self.assertIn("skipped (real git not found", text)             # the bonus that needs git says so
-        self.assertEqual(text.count("✓"), 7, text)                      # stages 1-6 and the guard bonus
+        self.assertEqual(text.count("✓"), 8, text)                      # stages 1-6, the guard bonus and the own-folder bonus
 
     def test_leaves_nothing_behind_unless_asked(self):
         proc = self.selfcheck("--offline", "--keep")

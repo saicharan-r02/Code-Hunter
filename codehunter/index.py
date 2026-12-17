@@ -1,4 +1,4 @@
-"""The staging area: ``.git/index`` (format version 2, read also for 3).
+"""The staging area: ``.hunt/index`` (format version 2, read also for 3).
 
 Layout: ``DIRC`` + version + entry count, then one record per file sorted by
 path, then optional extensions, then a SHA-1 of everything before it. Each
@@ -141,7 +141,7 @@ class Index:
             f.write(self.serialize())
         os.replace(lock, path)
         self.mtime_ns = os.stat(path).st_mtime_ns
-        explain(f"wrote the staging area (.git/index) with {len(self.entries)} entries"
+        explain(f"wrote the staging area ({os.path.basename(os.path.dirname(path))}/index) with {len(self.entries)} entries"
                 + (f" and {len(self.conflicts)} unresolved conflict(s)" if self.conflicts else ""))
 
     # ------------------------------------------------------------ helpers

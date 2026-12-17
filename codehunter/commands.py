@@ -14,7 +14,7 @@ from .index import Index
 from .objects import (OBJECT_KINDS, Commit, TreeEntry, format_tree_entry,
                       hash_bytes, parse_commit, parse_tag, parse_tree, split_ident)
 from .pretty import parse_pretty, render
-from .repo import Repository, check_ref_name, validate_path
+from .repo import Repository, check_ref_name, is_dotgit, validate_path
 from .util import err, format_date, out, out_bytes, quote_path
 
 
@@ -48,9 +48,13 @@ def short(sha: str) -> str:
 def cmd_init(args) -> int:
     path = args.directory or "."
     os.makedirs(path, exist_ok=True)
-    _, created = Repository.init(path, branch=args.initial_branch)
-    # This exact line is what the CodeCrafters starter prints.
-    out("Initialized git directory" if created else "Reinitialized existing git directory")
+    repo, created = Repository.init(path, branch=args.initial_branch)
+    if os.path.basename(repo.git_dir) == ".git":
+        # CODEHUNTER_REPO_DIR=.git is the CodeCrafters mode: this exact line is what the CodeCrafters starter prints.
+        out("Initialized git directory" if created else "Reinitialized existing git directory")
+    else:
+        where = os.path.join(repo.work_tree, os.path.basename(repo.git_dir))
+        out(f"Initialized empty hunt repository in {where}" if created else f"Reinitialized existing hunt repository in {where}")
     return 0
 
 
@@ -160,7 +164,7 @@ def _collect_files(repo: Repository, index: Index, rel_dir: str,
     unless already tracked)."""
     base = repo.abs_path(rel_dir) if rel_dir else repo.work_tree
     for e in sorted(os.scandir(base), key=lambda e: e.name):
-        if e.name == ".git":
+        if is_dotgit(e.name):
             continue
         rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
         if e.is_dir(follow_symlinks=False):
@@ -186,7 +190,7 @@ def cmd_add(args) -> int:
         raise GitError("Nothing specified, nothing added.")
     tracked_dirs = index.tracked_dirs()
     for rel in rel_paths(repo, targets):
-        if ".git" in rel.split("/"):
+        if any(is_dotgit(part) for part in rel.split("/")):
             continue
         full = repo.abs_path(rel) if rel else repo.work_tree
         if os.path.lexists(full):
@@ -303,6 +307,10 @@ def cmd_commit(args) -> int:
             os.unlink(os.path.join(repo.git_dir, name))
         except FileNotFoundError:
             pass
+    if os.path.basename(repo.git_dir) != ".git" and not mid_pick and repo.identity_is_default():
+        err("note: this commit says it is by 'CodeHunter User <codehunter@example.com>'. Put your own name on it once:\n"
+            '      hunt config --global user.name "Your Name"\n'
+            '      hunt config --global user.email "you@example.com"')
     if args.quiet:
         run_hook(repo, "post-commit")
         return 0
@@ -952,7 +960,7 @@ def cmd_rev_parse(args) -> int:
     if not (args.revs or args.git_dir or args.show_toplevel or args.is_inside_work_tree):
         raise GitError("usage: hunt rev-parse [--git-dir | --show-toplevel | --abbrev-ref | --short] <rev>...")
     if args.git_dir:
-        out(os.path.relpath(repo.git_dir) if os.path.relpath(repo.git_dir) != ".git" else ".git")
+        out(os.path.relpath(repo.git_dir))
     if args.show_toplevel:
         out(repo.work_tree)
     if args.is_inside_work_tree:

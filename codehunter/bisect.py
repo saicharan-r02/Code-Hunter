@@ -8,7 +8,7 @@ them, you (or a script) say good/bad, and the range halves until one commit is l
     hunt bisect run <command...>       let a command judge: exit 0 = good, 1-127 = bad, 125 = skip
     hunt bisect reset                  go back to where you started
 
-The state lives in .git/BISECT_START, .git/BISECT_LOG and refs/bisect/*.
+The state lives in .hunt/BISECT_START, .hunt/BISECT_LOG and refs/bisect/*.
 """
 
 from __future__ import annotations

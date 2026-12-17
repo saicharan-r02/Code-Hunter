@@ -113,12 +113,13 @@ def _haves(repo: Repository) -> list[str]:
 
 
 def fetch(repo: Repository, name: str, prune: bool = False, tags: bool = True,
-          quiet: bool = False) -> int:
+          quiet: bool = False, url: str | None = None) -> int:
     """Download new objects from remote ``name`` and move its remote-tracking refs.
 
-    Returns the number of refs that changed.
+    ``url`` overrides the stored address for this one call (``adopt`` uses it to pass a password that is
+    never written to the config file). Returns the number of refs that changed.
     """
-    url = remote_url(repo, name)
+    url = url or remote_url(repo, name)
     info = discover(url)
     src_prefix, dst_prefix = _glob_refspec(repo, name if name in remote_names(repo) else "origin")
     track = dst_prefix if name in remote_names(repo) else f"refs/remotes/{name.split('/')[-1]}/"

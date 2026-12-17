@@ -3,7 +3,7 @@
 All three share one idea: to "re-apply commit C on top of HEAD", merge with
     base = C's parent,  ours = HEAD,  theirs = C.
 (Revert swaps base and theirs.)  A multi-step operation that stops on a conflict keeps its
-to-do list in .git/codehunter-sequencer/state.json so --continue / --skip / --abort can resume.
+to-do list in .hunt/codehunter-sequencer/state.json so --continue / --skip / --abort can resume.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 Every git object is stored as ``<type> <size>\\0<payload>``; its id is the
 SHA-1 of that whole byte string and, on disk, the bytes are zlib-compressed
-into ``.git/objects/<first 2 hex>/<remaining 38 hex>``.
+into ``.hunt/objects/<first 2 hex>/<remaining 38 hex>``.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ class ObjectStore:
         sha = hash_bytes(kind, data)
         path = self.loose_path(sha)
         if os.path.exists(path):
-            explain(f"{kind} {sha[:7]} already exists in .git/objects - nothing to write")
+            explain(f"{kind} {sha[:7]} already exists in {os.path.basename(self.git_dir)}/objects - nothing to write")
             return sha
         directory = os.path.dirname(path)
         os.makedirs(directory, exist_ok=True)
@@ -95,7 +95,7 @@ class ObjectStore:
                 os.unlink(tmp)
             raise
         explain(f"stored {kind} ({len(data)} bytes): sha1('{kind} {len(data)}\\0' + content) = {sha[:7]}.. "
-                f"-> zlib -> .git/objects/{sha[:2]}/{sha[2:]}")
+                f"-> zlib -> {os.path.basename(self.git_dir)}/objects/{sha[:2]}/{sha[2:]}")
         return sha
 
     # -- reading

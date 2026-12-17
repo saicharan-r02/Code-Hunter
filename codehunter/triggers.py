@@ -3,7 +3,7 @@
 * Webhook: ``POST /webhook/github`` on ``hunt serve``. The body is checked against the ``X-Hub-Signature-256``
   header (HMAC-SHA256 with your secret) before anything else happens. The repository is then brought up to date
   with *codehunter's own* ``fetch`` and the pushed commit is reviewed.
-* Hook: ``hunt auto on`` writes ``.git/hooks/post-commit``; codehunter runs it after every commit.
+* Hook: ``hunt auto on`` writes ``.hunt/hooks/post-commit``; codehunter runs it after every commit.
 * By hand: ``hunt review``.
 
 All three end in ``pipeline.start_review``, which reprocesses only the files that changed.

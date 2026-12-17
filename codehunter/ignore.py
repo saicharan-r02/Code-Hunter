@@ -107,12 +107,16 @@ class Ignore:
 
     def _rules(self, rel_dir: str) -> list[_Rule]:
         if rel_dir not in self._cache:
-            path = os.path.join(self.work_tree, rel_dir, ".gitignore")
-            try:
-                with open(path, encoding="utf-8", errors="surrogateescape") as f:
-                    self._cache[rel_dir] = _parse(f.read())
-            except OSError:
-                self._cache[rel_dir] = []
+            # .gitignore is an ordinary project file that most tools respect, so it is read. .huntignore is hunt's
+            # own list and comes last, so its lines win (it can even un-ignore with "!name").
+            rules: list[_Rule] = []
+            for name in (".gitignore", ".huntignore"):
+                try:
+                    with open(os.path.join(self.work_tree, rel_dir, name), encoding="utf-8", errors="surrogateescape") as f:
+                        rules += _parse(f.read())
+                except OSError:
+                    pass
+            self._cache[rel_dir] = rules
         return self._cache[rel_dir]
 
     def _excluded_here(self, rel: str, is_dir: bool) -> bool:

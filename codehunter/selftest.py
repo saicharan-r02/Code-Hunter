@@ -73,6 +73,11 @@ class Skip(Exception):
     """This part is not set up on this computer. Not an error."""
 
 
+def hosting_names(hosted_dir: str) -> list:
+    from .hosting import HostedRepos
+    return HostedRepos(hosted_dir).names()
+
+
 def expect(condition, message: str) -> None:
     if not condition:
         raise Failure(message)
@@ -198,11 +203,13 @@ class Lab:
         git = shutil.which("git")
         if not git:
             raise Skip("real git is not installed, so there is nothing to compare with (optional)")
-        fsck = subprocess.run([git, "fsck", "--strict"], cwd=self.repo, capture_output=True, text=True)
+        from .repo import repo_dirname
+        own = f"--git-dir={os.path.join(self.repo, repo_dirname())}"      # the repository is hunt's own folder: point git at it
+        fsck = subprocess.run([git, own, "fsck", "--strict"], cwd=self.repo, capture_output=True, text=True)
         expect(fsck.returncode == 0, "real `git fsck` rejects the repository codehunter wrote: " + (fsck.stderr or fsck.stdout).strip()[:300])
-        theirs = subprocess.run([git, "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        theirs = subprocess.run([git, own, "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
         expect(theirs == self.head, f"real git reads HEAD as {theirs[:7]} but codehunter says {self.head[:7]}")
-        return "`git fsck --strict` is clean and real git reads the same commit id"
+        return f"`git fsck --strict` is clean on the {repo_dirname()} folder and real git reads the same commit id"
 
     # ------------------------------------------------------------------ the review, inside the Git commands
     def commit_and_status_report(self) -> str:
@@ -354,6 +361,37 @@ class Lab:
             httpd.server_close()
         return f"dashboard, API and webhook answered on port {port}; unsigned and foreign requests were refused"
 
+    def own_server(self) -> str:
+        """Push the sample project to hunt's own server, clone it back, and compare the commit ids."""
+        from . import server
+        hosted = os.path.join(self.root, "hosted")
+        settings = Settings(home=os.path.join(self.root, "home"), database_url="", llm="offline", embeddings="hash",
+                            redis_url="redis://127.0.0.1:9/0", webhook_secret=SECRET, hosted_dir=hosted)
+        httpd = server.create_server("127.0.0.1", 0, settings)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        copy = os.path.join(self.root, "copy-from-server")
+        url = f"http://127.0.0.1:{port}/Isai/selftest"
+        try:
+            self.codehunter("remote", "add", "origin", url)
+            pushed = self.codehunter("push", "-u", "origin", "main")
+            expect("new branch" in (pushed.stdout + pushed.stderr), f"the first push did not create the branch: {(pushed.stdout + pushed.stderr).strip()[:200]}")
+            status = self.codehunter("status").stdout
+            expect("up to date with 'origin/main'" in status, "after the push, status does not say the branch is up to date")
+            proc = subprocess.run([*hooks.codehunter_command(), "clone", url, copy], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", env=self.env, timeout=180)
+            expect(proc.returncode == 0, f"cloning from the server failed: {(proc.stderr or proc.stdout).strip()[:300]}")
+            there = subprocess.run([*hooks.codehunter_command(), "rev-parse", "HEAD"], cwd=copy, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", env=self.env, timeout=60).stdout.strip()
+            expect(there == self.head, f"the clone has commit {there[:7]}, the project has {self.head[:7]}")
+            names = hosting_names(hosted)
+            expect(names == [("Isai", "selftest")], f"the server lists {names}")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            self.codehunter("remote", "remove", "origin", check=False)
+        return f"pushed the project to hunt's own server (port {port}), cloned it back: same commit {self.head[:7]}; no GitHub involved"
+
     def need_ai(self) -> None:
         if not self.ai_ready:
             raise Skip("needs the packages that are missing above")
@@ -449,6 +487,7 @@ def main(quick: bool = False, keep: bool = False) -> int:
         run.step("fixing a finding", lab.fix_removes_findings)
         run.step("auto on / off", lab.hooks_work)
         run.step("dashboard + webhook", lab.dashboard_and_webhook)
+        run.step("your own server", lab.own_server)
         run.heading("Optional parts (your real settings; skipped when not set up)")
         if quick:
             for label in ("real Ollama model", "Redis + workers", "PostgreSQL + pgvector"):

@@ -15,6 +15,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from codehunter import pipeline, server, triggers                          # noqa: E402
+from codehunter.repo import repo_dirname                                      # noqa: E402
 from codehunter.settings import Settings                                     # noqa: E402
 
 A = ("import os\n\n\ndef total(rows, tax):\n    unused_total = 0\n    subtotal = 0\n    for row in rows:\n        subtotal += row.price * row.qty\n"
@@ -91,7 +92,7 @@ class Api(ServerBase):
 
     def test_source_only_for_files_the_run_reviewed(self):
         info = self.review_here()
-        for path in ("../../../etc/passwd", "/etc/passwd", "nope.py", "README", ".git/config"):
+        for path in ("../../../etc/passwd", "/etc/passwd", "nope.py", "README", ".git/config", ".hunt/config"):
             status, _ = self.get_json(f"/api/runs/{info['run']}/source?path={path}")
             self.assertEqual(status, 404, path)
 
@@ -289,7 +290,7 @@ class WebhookEndToEnd(ServerBase):
         row = pipeline.wait_for_run(second["run"], self.settings, timeout=60)
         self.assertEqual((row["status"], row["commit_sha"]), ("done", second_sha))
         # the commit really came over codehunter's own fetch
-        self.assertEqual(self.git_out("rev-parse", "origin/main", cwd=self.clone).strip(), second_sha)
+        self.assertEqual(self.git_out(f"--git-dir={os.path.join(self.clone, repo_dirname())}", "rev-parse", "origin/main").strip(), second_sha)
 
     def test_pushes_to_other_branches_and_deleted_branches_are_not_reviewed(self):
         store = pipeline.get_runtime(self.settings).store

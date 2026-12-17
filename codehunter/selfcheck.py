@@ -1,6 +1,6 @@
 """selfcheck: prove on *this* computer that the 7 "Build your own Git" stages work.
 
-    hunt selfcheck              the 7 stages, plus two bonus checks
+    hunt selfcheck              the 7 stages, plus three bonus checks
     hunt selfcheck --offline    skip stage 7 (clone needs the internet)
     hunt selfcheck --no-git     do not use real git as a second opinion, even if it is installed
     hunt selfcheck --keep       keep the temporary folder and print where it is
@@ -83,7 +83,10 @@ class Lab:
         os.makedirs(self.home)
         self.counter = 0
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CODEHUNTER_"))}
-        env.update(HOME=self.home, USERPROFILE=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+        # The 7 stages are CodeCrafters' stages: they look for the repository in .git, like real git does.
+        # (`hunt` itself keeps its repository in .hunt; the "own folder" check below proves that part.)
+        env.update(HOME=self.home, USERPROFILE=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
+                   CODEHUNTER_REPO_DIR=".git")
         self.env = env
 
     def fresh(self, name: str) -> str:
@@ -331,6 +334,50 @@ def bonus_guard(lab: Lab) -> str:
     return "a staged AWS key blocks the commit; `health` runs"
 
 
+def _fingerprint(folder: str) -> dict[str, tuple[str, int]]:
+    """Every file under ``folder``: path -> (sha1 of the bytes, modification time in ns)."""
+    seen = {}
+    for here, _dirs, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(here, name)
+            with open(path, "rb") as f:
+                seen[os.path.relpath(path, folder)] = (hashlib.sha1(f.read()).hexdigest(), os.stat(path).st_mtime_ns)
+    return seen
+
+
+def bonus_own_folder(lab: Lab) -> str:
+    own = {"CODEHUNTER_REPO_DIR": ".hunt"}
+    d = lab.fresh("own-folder")
+    foreign = os.path.join(d, ".git")                      # somebody else's repository, the way real git leaves it
+    _put(os.path.join(foreign, "HEAD"), b"ref: refs/heads/trunk\n")
+    _put(os.path.join(foreign, "config"), b"[core]\n\tbare = false\n")
+    _put(os.path.join(foreign, "objects", "ab", "cdef"), b"not an object hunt may look at")
+    before = _fingerprint(foreign)
+    ident = {"GIT_AUTHOR_NAME": "Ada", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "Ada",
+             "GIT_COMMITTER_EMAIL": "a@example.com", **own}
+    lab.codehunter(d, "init", env=own)
+    _expect(os.path.isdir(os.path.join(d, ".hunt", "objects")), "`hunt init` did not create the .hunt folder")
+    _put(os.path.join(d, "a.txt"), b"one\n")
+    lab.codehunter(d, "add", ".", env=own)
+    lab.codehunter(d, "commit", "-qm", "first", env=ident)
+    _put(os.path.join(d, "a.txt"), b"two\n")
+    lab.codehunter(d, "add", ".", env=own)
+    lab.codehunter(d, "commit", "-qm", "second", env=ident)
+    listed = _text(lab.codehunter(d, "ls-files", env=own)).split()
+    _expect(listed == ["a.txt"], f"hunt tracked something besides a.txt (it listed: {listed})")
+    log = _text(lab.codehunter(d, "log", "--oneline", env=own)).strip().splitlines()
+    _expect(len(log) == 2, f"expected 2 commits in `hunt log`, got {len(log)}")
+    status = _text(lab.codehunter(d, "status", env=own))
+    _expect("nothing to commit" in status, "`hunt status` did not say the tree is clean:\n" + status[-200:])
+    _expect(_fingerprint(foreign) == before, "the .git folder next to the project was changed")
+    extra = ""
+    if lab.git_exe:
+        fsck = lab.git(d, "--git-dir=.hunt", "fsck", "--strict", ok=False)
+        _expect(fsck.returncode == 0, "real `git fsck` rejects the .hunt repository: " + fsck.stderr.decode("utf-8", "replace")[-200:])
+        extra = "; real git reads .hunt (`git --git-dir=.hunt fsck` is clean)"
+    return "init, add, commit, log and status work in .hunt; the .git folder next to it is byte-for-byte unchanged" + extra
+
+
 class _Skip(Exception):
     pass
 
@@ -348,6 +395,7 @@ def run_checks(lab: Lab, offline: bool = False) -> list[Result]:
         ("Stage 7  clone", lambda: stage_clone(lab, offline)),
         ("Bonus    same ids as git", lambda: bonus_same_ids(lab)),
         ("Bonus    secret guard", lambda: bonus_guard(lab)),
+        ("Bonus    own .hunt folder", lambda: bonus_own_folder(lab)),
     ]
     results = []
     for label, check in plan:

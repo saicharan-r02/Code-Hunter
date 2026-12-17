@@ -14,6 +14,8 @@ Thumbs.db
 .env
 # the dashboard's build tools (rebuild with: cd codehunter/web && npm install && npm run build)
 node_modules/
+# hunt's own repository folder (real git would otherwise list it as untracked)
+.hunt/
 # CodeHunter's local database and the repos docker compose mounts
 .codehunter/
 /repos/

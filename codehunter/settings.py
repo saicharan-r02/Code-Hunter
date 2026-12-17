@@ -55,6 +55,7 @@ class Settings:
     allow_remote: bool = False
     webhook_secret: str = ""
     api_token: str = ""
+    hosted_dir: str = ""            # where `hunt serve` keeps the repositories it hosts (default: <home>/hosted)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -71,6 +72,7 @@ class Settings:
         s.allow_remote = _flag("CODEHUNTER_ALLOW_REMOTE")
         s.webhook_secret = env.get("CODEHUNTER_WEBHOOK_SECRET", s.webhook_secret)
         s.api_token = env.get("CODEHUNTER_API_TOKEN", s.api_token)
+        s.hosted_dir = os.path.expanduser(env.get("CODEHUNTER_HOSTED_DIR", "")) or os.path.join(s.home, "hosted")
         return s
 
     @property

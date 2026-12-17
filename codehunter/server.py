@@ -15,6 +15,7 @@ Safety rules:
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import mimetypes
@@ -28,7 +29,8 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import pipeline, triggers
+from . import hosting, pipeline, triggers
+from .errors import GitError
 from .settings import Settings
 from .report import run_report
 
@@ -36,6 +38,7 @@ WEB_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "dist
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 MAX_BODY = 5 * 1024 * 1024
 DELIVERIES: deque = deque(maxlen=50)
+GIT_PATH = re.compile(r"/([^/]+)/([^/]+)/(info/refs|git-upload-pack|git-receive-pack)")
 
 
 def _is_loopback(host: str) -> bool:
@@ -73,6 +76,24 @@ class Api:
             latest = self.rt.store.latest_run(r["id"])
             out.append({**r, "files": self.rt.store.counts(r["id"])["files"], "latest": latest})
         return out
+
+    @property
+    def hosted_repos(self) -> "hosting.HostedRepos":
+        return hosting.HostedRepos(self.settings.hosted_dir or None)
+
+    def hosted(self) -> dict:
+        """The repositories this server hosts (like a GitHub account page), and the newest pushes."""
+        repos = []
+        for owner, name in self.hosted_repos.names():
+            try:
+                repos.append(self.hosted_repos.describe(owner, name))
+            except GitError:
+                continue
+        return {"repos": repos, "pushes": list(hosting.PUSHES), "token_required": bool(self.settings.api_token)}
+
+    def create_hosted(self, owner: str, name: str) -> dict:
+        self.hosted_repos.create(owner, name)
+        return self.hosted_repos.describe(owner, name)
 
     def runs(self, repo: str) -> list[dict]:
         return self.rt.store.runs(repo, 30)
@@ -131,6 +152,8 @@ def make_handler(api: Api, bound_host: str):
     token = api.settings.api_token
     secret = api.settings.webhook_secret
     local_only = _is_loopback(bound_host)
+    # Extra names this computer answers to, e.g. "code-hunter" after adding `127.0.0.1 code-hunter` to the hosts file.
+    allowed_hosts = LOCAL_HOSTS | {h.strip().lower() for h in os.environ.get("CODEHUNTER_ALLOWED_HOSTS", "").split(",") if h.strip()}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CodeHunter"
@@ -162,7 +185,73 @@ def make_handler(api: Api, bound_host: str):
                 return True
             raw = self.headers.get("Host") or ""
             host = raw[:raw.index("]") + 1] if raw.startswith("[") else raw.split(":")[0]
-            return host in LOCAL_HOSTS
+            return host.lower() in allowed_hosts
+
+        # ---------------------------------------------------------------- git (the hosting part)
+        def _git_authorized(self) -> bool:
+            """Git clients send HTTP Basic (any user name, the token as the password); the API uses Bearer."""
+            if not token:
+                return True
+            given = self.headers.get("Authorization", "")
+            if given.startswith("Bearer "):
+                return hmac.compare_digest(given[7:], token)
+            if given.startswith("Basic "):
+                try:
+                    password = base64.b64decode(given[6:]).decode("utf-8").partition(":")[2]
+                except (ValueError, UnicodeDecodeError):
+                    return False
+                return hmac.compare_digest(password, token)
+            return False
+
+        def _git_text(self, status: int, text: str, extra: dict | None = None):
+            self._send(status, (text + "\n").encode(), "text/plain; charset=utf-8", extra)
+
+        def _git_get(self, owner: str, name: str, what: str, query: dict):
+            service = query.get("service", "")
+            if what != "info/refs" or service not in ("git-upload-pack", "git-receive-pack"):
+                return self._git_text(403, "only the smart HTTP protocol is supported")
+            if not self._git_authorized():
+                return self._git_text(401, "authentication required: use the token as the password",
+                                      {"WWW-Authenticate": 'Basic realm="hunt"'})
+            hosted = api.hosted_repos
+            try:
+                if not hosted.exists(owner, name):
+                    if service != "git-receive-pack":
+                        return self._git_text(404, "repository not found")
+                    with hosted.lock(owner, name):               # the first push makes the repository
+                        if not hosted.exists(owner, name):
+                            hosted.create(owner, name)
+                repo = hosted.open(owner, name)
+                body = hosting.advertise(repo, service)
+            except GitError as exc:
+                return self._git_text(404 if "not a valid" in str(exc) or "not found" in str(exc) else 409, str(exc))
+            self._send(200, body, f"application/x-{service}-advertisement", {"Cache-Control": "no-cache"})
+
+        def _git_post(self, owner: str, name: str, what: str):
+            service = what
+            if service not in ("git-upload-pack", "git-receive-pack"):
+                return self._git_text(404, "not found")
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip() != f"application/x-{service}-request":
+                return self._git_text(415, f"send Content-Type: application/x-{service}-request")
+            if not self._git_authorized():
+                return self._git_text(401, "authentication required: use the token as the password",
+                                      {"WWW-Authenticate": 'Basic realm="hunt"'})
+            hosted = api.hosted_repos
+            try:
+                body = hosting.read_request_body(self.rfile, self.headers)
+                repo = hosted.open(owner, name)
+                if service == "git-upload-pack":
+                    result = hosting.upload_pack(repo, body)
+                else:
+                    who = self.address_string()
+                    with hosted.lock(owner, name):
+                        result, accepted = hosting.receive_pack(repo, body, who)
+                    hosting.record_push(f"{owner}/{hosting.clean_repo_name(name)}", accepted, who)
+            except GitError as exc:
+                text = str(exc)
+                status = 413 if "too large" in text else 404 if "not found" in text or "not a valid" in text else 400
+                return self._git_text(status, text)
+            self._send(200, result, f"application/x-{service}-result", {"Cache-Control": "no-cache"})
 
         def _authorized(self) -> bool:
             if not token:
@@ -187,6 +276,12 @@ def make_handler(api: Api, bound_host: str):
             url = urlparse(self.path)
             query = {k: v[-1] for k, v in parse_qs(url.query).items()}
             path = url.path
+            git = GIT_PATH.fullmatch(path)
+            if git:
+                try:
+                    return self._git_get(git.group(1), git.group(2), git.group(3), query)
+                except Exception as exc:
+                    return self._git_text(500, f"{type(exc).__name__}: {exc}"[:300])
             try:
                 if path == "/api/health":
                     return self._json(200, {"ok": True})
@@ -216,12 +311,20 @@ def make_handler(api: Api, bound_host: str):
                 return self._json(200, src) if src else self._json(404, {"error": "that file was not part of this run"})
             if path == "/api/webhook/deliveries":
                 return self._json(200, list(DELIVERIES))
+            if path == "/api/hosted":
+                return self._json(200, api.hosted())
             return self._json(404, {"error": "no such endpoint"})
 
         def do_POST(self):
             if not self._host_ok():
                 return self._json(403, {"error": "unexpected Host header"})
             path = urlparse(self.path).path
+            git = GIT_PATH.fullmatch(path)
+            if git:
+                try:
+                    return self._git_post(git.group(1), git.group(2), git.group(3))
+                except Exception as exc:
+                    return self._git_text(500, f"{type(exc).__name__}: {exc}"[:300])
             body = self._body()
             if body is None:
                 return self._json(413, {"error": "request body too large"})
@@ -241,6 +344,11 @@ def make_handler(api: Api, bound_host: str):
                 if "application/json" not in (self.headers.get("Content-Type") or ""):
                     return self._json(415, {"error": "send Content-Type: application/json"})
                 data = json.loads(body or b"{}")
+                if path == "/api/hosted":
+                    try:
+                        return self._json(201, api.create_hosted(str(data.get("owner") or ""), str(data.get("name") or "")))
+                    except GitError as exc:
+                        return self._json(400, {"error": str(exc)})
                 m = re.fullmatch(r"/api/repos/([^/]+)/review", path)
                 if m:
                     try:
@@ -289,6 +397,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> int:
     s = Settings.from_env()
     print(f"  webhook: {'POST /webhook/github is on' if s.webhook_secret else 'off (set CODEHUNTER_WEBHOOK_SECRET to turn it on)'}"
           f"   token: {'required' if s.api_token else 'not needed (this computer only)'}", flush=True)
+    print(f"  your own Git server is on: repositories are at http://{shown}:{server.server_address[1]}/<owner>/<name>"
+          f"   (kept in {s.hosted_dir})", flush=True)
+    print(f"    push one:  hunt remote add origin http://{shown}:{server.server_address[1]}/Isai/demo   then   hunt push -u origin main", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

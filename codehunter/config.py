@@ -119,10 +119,18 @@ def unset_value(path: str, key: str) -> bool:
     return False
 
 
+def global_config_path() -> str:
+    """hunt's own per-user settings file, ~/.huntconfig. It is the only per-user file hunt reads or writes, so
+    `hunt config --global` never changes the ~/.gitconfig that real git uses.
+    (With CODEHUNTER_REPO_DIR=.git, the CodeCrafters/compat mode, it stays ~/.gitconfig as before.)"""
+    name = ".gitconfig" if os.environ.get("CODEHUNTER_REPO_DIR", "").strip() == ".git" else ".huntconfig"
+    return os.path.join(os.path.expanduser("~"), name)
+
+
 def load_config(git_dir: str) -> Config:
-    """System-wide user config first, then the repository's (which wins)."""
+    """The per-user config first, then the repository's (which wins)."""
     cfg = Config()
-    cfg.load(os.path.expanduser("~/.gitconfig"))
+    cfg.load(global_config_path())
     cfg.load(os.path.join(git_dir, "config"))
     return cfg
 

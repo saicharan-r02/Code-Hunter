@@ -116,8 +116,8 @@ def _read_files(path: str, rev: str, worktree: bool) -> tuple[dict[str, bytes], 
     from . import indexer
     from .analysis import language_of
     root = os.path.abspath(path)
-    if not worktree and os.path.isdir(os.path.join(root, ".git")):
-        from .repo import Repository
+    from .repo import Repository, repo_dirname
+    if not worktree and os.path.isdir(os.path.join(root, repo_dirname())):
         repo = Repository(root)
         try:
             commit = repo.read_commit(repo.resolve_commit(rev))

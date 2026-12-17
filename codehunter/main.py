@@ -27,16 +27,16 @@ if __package__ in (None, ""):
 
 import argparse
 
-from . import __version__, bisect, blame, commands, extras, guard, health, insight, loc, push, refcmds, remote, replay, reviewcmds, selfcheck, stash, toolkit, trace, undo, workflow
+from . import __version__, adopt, bisect, blame, hosting, commands, extras, guard, health, insight, loc, push, refcmds, remote, replay, reviewcmds, selfcheck, stash, toolkit, trace, undo, workflow
 from .errors import GitError
 from .repo import set_action
 
 
 # How `hunt --help` lists the commands: one table, in the order a person meets them.
 HELP_GROUPS = [
-    ("Everyday Git", "init clone add commit status log show diff branch switch checkout restore reset rm mv merge "
+    ("Everyday Git", "init clone adopt add commit status log show diff branch switch checkout restore reset rm mv merge "
                      "rebase cherry-pick revert stash tag describe blame grep bisect clean shortlog reflog archive config"),
-    ("Remotes", "remote fetch pull push ls-remote"),
+    ("Remotes", "remote fetch pull push ls-remote host"),
     ("Code review (built in: commit, status, show and log --reviews use it too)",
      "scan review findings reviews index watch forget auto serve worker doctor selftest"),
     ("Project tools", "guard todo tree loc changelog release recap hotspots health undo stats selfcheck version"),
@@ -176,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-o", "--others", action="store_true", help="show untracked files")
 
     sp = add("rev-parse", commands.cmd_rev_parse, "resolve names to object ids")
-    sp.add_argument("--git-dir", action="store_true", help="print the path of the .git directory")
+    sp.add_argument("--git-dir", action="store_true", help="print the path of the repository folder (.hunt)")
     sp.add_argument("--show-toplevel", action="store_true", help="print the top of the working tree")
     sp.add_argument("--is-inside-work-tree", action="store_true")
     sp.add_argument("--abbrev-ref", action="store_true", help="print branch/tag names instead of ids")
@@ -459,6 +459,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("clone", commands.cmd_clone, "clone a repository over smart HTTP")
     sp.add_argument("url")
     sp.add_argument("directory", nargs="?")
+
+    sp = add("adopt", adopt.cmd_adopt, "give this folder its own hunt repository (.hunt) from a remote, without touching your files or any .git")
+    sp.add_argument("url", help="where the project lives, e.g. https://github.com/you/project")
+    sp.add_argument("directory", nargs="?", help="the project folder (default: here)")
+    sp.add_argument("--branch", help="the branch to start from (default: the remote's main branch)")
+
+    sp = add("host", hosting.cmd_host, "your own Git server: list, create or delete the repositories `hunt serve` hosts")
+    sp.add_argument("action", choices=["list", "create", "delete"])
+    sp.add_argument("name", nargs="?", help="owner/name, for example Isai/demo")
+    sp.add_argument("--port", default="8765", help="the port `hunt serve` uses (only for the addresses shown)")
+    sp.add_argument("--yes", action="store_true", help="really delete")
 
     sp = add("ls-remote", commands.cmd_ls_remote, "list refs in a remote repository")
     sp.add_argument("url")

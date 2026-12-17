@@ -24,7 +24,7 @@ DEFAULT_BRANCH = "main"
 ZERO = "0" * 40
 
 # The reflog message used when a caller doesn't give a better one; main() sets it to the
-# command being run ("commit", "merge", ...), so every ref move is explained in .git/logs.
+# command being run ("commit", "merge", ...), so every ref move is explained in <repo folder>/logs.
 _ACTION = ["update"]
 
 
@@ -44,11 +44,34 @@ def check_ref_name(name: str) -> None:
 _INVISIBLE = re.compile("[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]")
 
 
+# hunt keeps its repository (objects, refs, index, config) in its own folder, ".hunt". It never reads, writes or lists
+# a ".git" folder, so a project that Git (or anything else) manages keeps that folder exactly as it was. The
+# format inside the folder is Git's, which is why real git can still be pointed at it (git --git-dir=.hunt).
+# ".git" is accepted only through CODEHUNTER_REPO_DIR=.git, which is for the CodeCrafters tester and the old tests.
+DEFAULT_REPO_DIR = ".hunt"
+REPO_DIR_CHOICES = (".hunt", ".git")
+
+
+def repo_dirname() -> str:
+    """The name of the folder that holds a repository: ".hunt", always.
+
+    The only other value is ".git", and it exists for one reason: the CodeCrafters tester (and the old tests that
+    compare hunt with real git) look for a ".git" folder, so `your_program.sh` and those tests set
+    CODEHUNTER_REPO_DIR=.git. Nobody has to set it, and hunt never picks ".git" by itself. Read at call time."""
+    name = os.environ.get("CODEHUNTER_REPO_DIR", "").strip()
+    if name:
+        if name not in REPO_DIR_CHOICES:
+            raise GitError(f"CODEHUNTER_REPO_DIR must be .hunt or .git, not '{name}'")
+        return name
+    return DEFAULT_REPO_DIR
+
+
 def is_dotgit(part: str) -> bool:
-    """True for ".git" however a file system may spell it: any case, trailing dots/spaces (Windows drops
-    them), the 8.3 short name ``git~1``, a ``:stream`` suffix, or invisible characters (macOS ignores them)."""
+    """True for a repository folder name however a file system may spell it: ".git" or ".hunt" in any case, with
+    trailing dots/spaces (Windows drops them), the 8.3 short names ``git~1`` and ``hunt~1``, a ``:stream`` suffix,
+    or invisible characters (macOS ignores them). Neither folder is ever added, reviewed or checked out."""
     name = _INVISIBLE.sub("", part).split(":", 1)[0].rstrip(" .").lower()
-    return name in (".git", "git~1")
+    return name in (".git", ".hunt", "git~1", "hunt~1")
 
 
 def validate_path(path: str) -> None:
@@ -64,7 +87,7 @@ def validate_path(path: str) -> None:
 class Repository:
     def __init__(self, work_tree: str):
         self.work_tree = os.path.abspath(work_tree)
-        self.git_dir = os.path.join(self.work_tree, ".git")
+        self.git_dir = os.path.join(self.work_tree, repo_dirname())   # the attribute keeps its old name: it is the repository folder
         self.objects = ObjectStore(self.git_dir)
         self._packed_refs: dict[str, str] | None = None
         self._config: Config | None = None
@@ -94,14 +117,25 @@ class Repository:
 
     @classmethod
     def discover(cls, start: str = ".") -> "Repository":
-        """Find the repository containing ``start`` by walking up to a .git dir."""
+        """Find the repository containing ``start`` by walking up to a .hunt folder."""
         cur = os.path.abspath(start)
+        foreign = None
         while True:
-            if os.path.isdir(os.path.join(cur, ".git")):
+            name = repo_dirname()
+            if os.path.isdir(os.path.join(cur, name)):
                 return cls(cur)
+            if foreign is None and name != ".git" and os.path.isdir(os.path.join(cur, ".git")):
+                foreign = cur                 # remembered only to give a better message; never opened
             parent = os.path.dirname(cur)
             if parent == cur:
-                raise GitError("not a hunt repository (or any of the parent directories). Start one here with: hunt init")
+                msg = f"not a hunt repository (or any of the parent directories). Start one here with: hunt init"
+                if foreign:
+                    msg += (f"\nThere is a .git folder in {foreign}. hunt does not use it and does not change it: "
+                            f"hunt has its own .hunt folder.\n"
+                            f"  - a project that real git manages (like the main Code-Hunter folder): use git there\n"
+                            f"  - to start hunt on this project from its remote copy: hunt adopt <url>\n"
+                            f"  - a new project for hunt's own folder and server: hunt init")
+                raise GitError(msg)
             cur = parent
 
     # -------------------------------------------------------------- config
@@ -189,7 +223,7 @@ class Repository:
 
     # -------------------------------------------------------------- reflog
     def _log_ref_move(self, name: str, old: str, new: str, msg: str | None) -> None:
-        """Record a ref move in .git/logs, in git's own format (so real git can read it)."""
+        """Record a ref move in the repository's logs folder, in git's own format (so real git can read it)."""
         msg = msg or _ACTION[0]
         if name == "HEAD":
             targets = ["HEAD"]
@@ -208,7 +242,7 @@ class Repository:
         line = f"{old or ZERO} {new} {self.identity('committer')}\t{' '.join(msg.split())}\n"
         with open(path, "ab") as f:
             f.write(line.encode("utf-8", "surrogateescape"))
-        explain(f"reflog: appended to .git/logs/{name} ({msg})")
+        explain(f"reflog: appended to {os.path.basename(self.git_dir)}/logs/{name} ({msg})")
 
     def log_head_move(self, old: str | None, new: str, msg: str) -> None:
         """For moves of HEAD itself that don't change a branch (checkout/switch)."""
@@ -267,7 +301,7 @@ class Repository:
             with open(os.path.join(self.git_dir, "HEAD")) as f:
                 content = f.read().strip()
         except FileNotFoundError:
-            raise GitError("not a hunt repository: the .git folder has no HEAD file (damaged?)") from None
+            raise GitError(f"not a hunt repository: the {os.path.basename(self.git_dir)} folder has no HEAD file (damaged?)") from None
         return content[5:].strip() if content.startswith("ref: ") else None
 
     def head_sha(self) -> str | None:
@@ -461,11 +495,11 @@ class Repository:
         return write(root)
 
     def write_tree_from_directory(self, directory: str | None = None) -> str:
-        """Snapshot a directory as a tree, ignoring '.git' (CodeCrafters' write-tree)."""
+        """Snapshot a directory as a tree, ignoring the repository folders .hunt and .git (CodeCrafters' write-tree)."""
         directory = directory or self.work_tree
         entries = []
         for name in sorted(os.listdir(directory)):
-            if name == ".git":
+            if is_dotgit(name):
                 continue
             full = os.path.join(directory, name)
             st = os.lstat(full)
@@ -481,6 +515,12 @@ class Repository:
         return self.objects.write("tree", serialize_tree(entries))
 
     # ------------------------------------------------------------- identity
+    def identity_is_default(self) -> bool:
+        """True when nobody has said who the author is (no GIT_AUTHOR_* variables, no user.name/user.email)."""
+        env = os.environ
+        return not ((env.get("GIT_AUTHOR_NAME") or self.config.get("user.name"))
+                    and (env.get("GIT_AUTHOR_EMAIL") or self.config.get("user.email")))
+
     def identity(self, role: str) -> str:
         """'Name <email> timestamp tz' for 'author' or 'committer'."""
         env = os.environ
@@ -595,7 +635,7 @@ class Repository:
         except OSError:
             return
         for e in entries:
-            if e.name == ".git":
+            if is_dotgit(e.name):
                 continue
             rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
             is_dir = e.is_dir(follow_symlinks=False)
