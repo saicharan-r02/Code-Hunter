@@ -97,10 +97,12 @@ class SimulatedWindows(Twin):
         """A repository (made with real git on a POSIX filesystem) holding an executable and a symlink."""
         src = self.real_repo("source")
         self.write("run.sh", "#!/bin/sh\necho hi\n", cwd=src)
-        os.chmod(os.path.join(src, "run.sh"), 0o755)
         self.write("plain.txt", "hello\n", cwd=src)
         os.symlink("plain.txt", os.path.join(src, "link"))
         self.git("add", ".", cwd=src)
+        # Say "executable" to git itself: on a real Windows disk there is no executable bit for os.chmod to set,
+        # and this test must hold on Windows too.
+        self.git("update-index", "--chmod=+x", "run.sh", cwd=src)
         self.tick()
         self.git("commit", "-qm", "source", cwd=src)
         return src

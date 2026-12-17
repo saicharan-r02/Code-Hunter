@@ -14,7 +14,7 @@ You can stop at any level; the earlier ones are enough to use the project.
 | 5 | A real local model reviews your code | Ollama (free) |
 | 6 | PostgreSQL + pgvector memory, and Redis + Celery workers reviewing in parallel | Docker Desktop (free) |
 | 7 | A GitHub push starts a review | a free GitHub account, a tunnel |
-| 8 | The project's own 559 unit tests | Level 3 |
+| 8 | The project's own 566 unit tests | Level 3 |
 
 Everything here is free. No API key is needed anywhere (the optional hosted-model support was not added).
 Commands are for **Windows PowerShell**; Mac/Linux notes are at the end.
@@ -521,7 +521,7 @@ that is the pass). `hunt selftest` checks the same signature rule automatically.
 
 ---
 
-## Level 8: the project's own unit tests (559 of them)
+## Level 8: the project's own unit tests (566 of them)
 
 ```powershell
 cd C:\Code-Hunter

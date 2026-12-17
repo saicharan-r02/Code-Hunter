@@ -5,6 +5,12 @@ import os
 from helpers import Twin
 
 
+def plain(text: bytes) -> bytes:
+    """Newer git quotes the terms in its messages ("is the first 'bad' commit", "running '/path'"), older git does not.
+    Comparing the two without the quotes tests the words and the numbers, which is what matters."""
+    return text.replace(b"'", b"")
+
+
 class BisectTests(Twin):
     def history(self, count=12, bug_from=7):
         """count commits; from commit `bug_from` on, state.txt says BUG."""
@@ -20,9 +26,9 @@ class BisectTests(Twin):
     def drive(self, first_args, skip_when=None):
         """Answer good/bad from the work tree after every step; return the final stdout of each tool."""
         mine, theirs = self.both("bisect", "start", *first_args)
-        self.assertEqual(mine.stdout, theirs.stdout)
+        self.assertEqual(plain(mine.stdout), plain(theirs.stdout))
         steps = 0
-        while b"is the first bad commit" not in mine.stdout:
+        while b"is the first bad commit" not in plain(mine.stdout):
             steps += 1
             self.assertLess(steps, 20, "bisect did not converge")
             self.assertEqual(self.seen(self.a, "rev-parse", "HEAD"), self.seen(self.b, "rev-parse", "HEAD"),
@@ -33,8 +39,8 @@ class BisectTests(Twin):
             else:
                 verdict = "bad" if self.is_bug_here(self.a) else "good"
             mine, theirs = self.both("bisect", verdict)
-            self.assertEqual(mine.stdout, theirs.stdout, f"after `{verdict}`")
-        return mine.stdout.decode(), steps
+            self.assertEqual(plain(mine.stdout), plain(theirs.stdout), f"after `{verdict}`")
+        return plain(mine.stdout).decode(), steps
 
     def test_linear_history_picks_the_same_commits_as_git(self):
         self.history(12, bug_from=7)
@@ -54,10 +60,10 @@ class BisectTests(Twin):
     def test_start_then_mark_separately(self):
         self.history(10, bug_from=4)
         mine, theirs = self.both("bisect", "start")
-        self.assertEqual(mine.stdout, theirs.stdout)                      # "status: waiting for both ..."
+        self.assertEqual(plain(mine.stdout), plain(theirs.stdout))        # "status: waiting for both ..."
         self.both("bisect", "bad")
         mine, theirs = self.both("bisect", "good", self.commit_ids[0])
-        self.assertEqual(mine.stdout, theirs.stdout)
+        self.assertEqual(plain(mine.stdout), plain(theirs.stdout))
         self.assertEqual(self.seen(self.a, "rev-parse", "HEAD"), self.seen(self.b, "rev-parse", "HEAD"))
 
     def search(self, tool, cwd, first_args, skip=(), bug=None):
@@ -74,7 +80,7 @@ class BisectTests(Twin):
             else:
                 verdict = "bad" if bug(cwd) else "good"
             proc = run("bisect", verdict, cwd=cwd)
-            if b"is the first bad commit" in proc.stdout:
+            if b"is the first bad commit" in plain(proc.stdout):
                 return proc.stdout.decode().split()[0]
         self.fail(f"{tool}: bisect did not converge")
 
@@ -125,9 +131,10 @@ class BisectTests(Twin):
         os.chmod(script, 0o755)
         mine = self.pg("bisect", "run", script, cwd=self.a)
         theirs = self.git("bisect", "run", script, cwd=self.b)
-        self.assertIn(f"{self.commit_ids[9]} is the first bad commit", mine.stdout.decode())
-        self.assertIn(f"{self.commit_ids[9]} is the first bad commit", theirs.stdout.decode())
-        self.assertIn("bisect found first bad commit", mine.stdout.decode())
+        self.assertIn(f"{self.commit_ids[9]} is the first bad commit", plain(mine.stdout).decode())
+        self.assertIn(f"{self.commit_ids[9]} is the first bad commit", plain(theirs.stdout).decode())
+        self.assertIn("bisect found first bad commit", plain(mine.stdout).decode())
+        self.assertIn("bisect found first bad commit", plain(theirs.stdout).decode())
         self.both("bisect", "reset")
         self.assertEqual(self.seen(self.a, "symbolic-ref", "HEAD"), self.seen(self.b, "symbolic-ref", "HEAD"))
         self.assertEqual(self.seen(self.a, "rev-parse", "HEAD"), self.seen(self.b, "rev-parse", "HEAD"))

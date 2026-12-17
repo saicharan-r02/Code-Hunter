@@ -9,14 +9,14 @@ import subprocess
 import zlib
 
 from gitserver import GitHTTPServer
-from helpers import GitTestCase, ROOT
+from helpers import GitTestCase, ROOT, launcher
 
 PROGRAM = os.path.join(ROOT, "your_program.sh")
 
 
 class Tester(GitTestCase):
     def prog(self, *args, cwd=None, check=True):
-        proc = subprocess.run([PROGRAM, *args], cwd=cwd or self.work, env=self.env,
+        proc = subprocess.run([*launcher(PROGRAM), *args], cwd=cwd or self.work, env=self.env,
                               capture_output=True)
         if check and proc.returncode != 0:
             self.fail(f"your_program.sh {' '.join(args)} -> {proc.returncode}\n{proc.stderr.decode()}")

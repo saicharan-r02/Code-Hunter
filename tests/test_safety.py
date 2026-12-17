@@ -3,7 +3,7 @@
 import os
 import subprocess
 
-from helpers import GitTestCase, ROOT
+from helpers import GitTestCase, ROOT, launcher
 from codehunter.repo import Repository
 
 
@@ -73,16 +73,17 @@ class ShadowingTests(GitTestCase):
         import subprocess
         work = self.new_dir("shadow")
         script = os.path.join(ROOT, "your_program.sh")
+        launch = launcher(script)
         for rel, body in (("app.py", "raise SystemExit('wrong app was run')\n"),
                           ("json.py", "raise SystemExit('wrong json was imported')\n"),
                           ("zlib.py", "raise SystemExit('wrong zlib was imported')\n"),
                           ("codehunter.py", "raise SystemExit('wrong codehunter module')\n"),
                           ("codehunter/__init__.py", ""), ("codehunter/main.py", "raise SystemExit('wrong codehunter.main')\n")):
             self.write(rel, body, cwd=work)
-        for launcher in ([script], [os.path.join(ROOT, "bin", "hunt")]):
-            proc = subprocess.run([*launcher, "init"], cwd=work, env=self.env, capture_output=True)
+        for start in (launch, launcher(os.path.join(ROOT, "bin", "hunt"))):
+            proc = subprocess.run([*start, "init"], cwd=work, env=self.env, capture_output=True)
             self.assertEqual(proc.returncode, 0, proc.stderr.decode() + proc.stdout.decode())
-        proc = subprocess.run([script, "add", "."], cwd=work, env=self.env, capture_output=True)
+        proc = subprocess.run([*launch, "add", "."], cwd=work, env=self.env, capture_output=True)
         self.assertEqual(proc.returncode, 0, proc.stderr.decode())
-        self.assertIn("app.py", subprocess.run([script, "ls-files"], cwd=work, env=self.env,
+        self.assertIn("app.py", subprocess.run([*launch, "ls-files"], cwd=work, env=self.env,
                                                 capture_output=True).stdout.decode())

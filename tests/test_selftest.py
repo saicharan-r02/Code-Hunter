@@ -33,9 +33,9 @@ def line_for(text, label):
 
 class Healthy(GitTestCase):
     def test_the_command_passes_end_to_end(self):
-        proc = self.pg("selftest", "--quick", cwd=self.tmp)
-        out = proc.stdout.decode() if isinstance(proc.stdout, bytes) else proc.stdout
-        self.assertEqual(proc.returncode, 0, out)
+        proc = self.pg("selftest", "--quick", cwd=self.tmp, check=False)
+        out = proc.stdout.decode(errors="replace") if isinstance(proc.stdout, bytes) else proc.stdout
+        self.assertEqual(proc.returncode, 0, out + proc.stderr.decode(errors="replace"))      # the failing line is in `out`
         self.assertIn("0 failed", out)
         for label in ("the 7 stages", "init, add, commit, log", "commit and status", "scan", "review + helper function", "log and show",
                       "nothing changed", "one file changed", "fixing a finding", "auto on / off", "dashboard + webhook", "your own server"):
@@ -45,18 +45,50 @@ class Healthy(GitTestCase):
     def test_it_leaves_nothing_behind(self):
         import tempfile
         before = {n for n in os.listdir(tempfile.gettempdir()) if n.startswith("codehunter-selftest-")}
-        code, _ = run_selftest()
-        self.assertEqual(code, 0)
+        code, out = run_selftest()
+        self.assertEqual(code, 0, out)
         self.assertEqual({n for n in os.listdir(tempfile.gettempdir()) if n.startswith("codehunter-selftest-")}, before)
 
     def test_keep_leaves_the_project_for_you_to_look_at(self):
         import shutil
         code, out = run_selftest(keep=True)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, out)
         folder = next(l for l in out.splitlines() if "were kept in" in l).split("kept in ")[1].strip()
         project = os.path.join(folder, "project")
         self.assertTrue(os.path.isdir(os.path.join(project, ".git")) or os.path.isdir(os.path.join(project, ".hunt")))
         shutil.rmtree(folder, ignore_errors=True)
+
+
+@unittest.skipIf(os.name == "nt", "needs symbolic links")
+class BehindASymlink(GitTestCase):
+    """macOS keeps its temporary folders behind a symlink (/var/folders/... is really /private/var/folders/...).
+
+    A program started inside such a folder sees the real path, while the selftest's own process was handed the
+    path with the symlink in it. Both must mean the same project, or the review one of them saves is invisible to
+    the other (`hunt log --reviews` found nothing on the macOS runners of GitHub Actions)."""
+
+    def make_link(self):
+        real = os.path.join(self.tmp, "real-tmp")
+        link = os.path.join(self.tmp, "link-tmp")
+        os.makedirs(real)
+        os.symlink(real, link)
+        return real, link
+
+    def test_one_folder_has_one_id_however_it_is_reached(self):
+        from codehunter import indexer
+        from codehunter.repo import Repository
+        real, link = self.make_link()
+        os.makedirs(os.path.join(real, "proj"))
+        ids = {indexer.repo_id_for(Repository(os.path.join(base, "proj"))) for base in (real, link)}
+        self.assertEqual(len(ids), 1, ids)
+
+    def test_the_selftest_passes_in_a_temporary_folder_behind_a_symlink(self):
+        import tempfile
+        _, link = self.make_link()
+        with mock.patch.object(tempfile, "tempdir", link):
+            code, out = run_selftest()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(line_for(out, "log and show"), r"^\s+(✓|ok)\s")
 
 
 class Broken(GitTestCase):

@@ -57,6 +57,29 @@ def _grouped_help(helps: dict[str, str]) -> str:
     return "commands:\n\n" + "\n\n".join(blocks) + "\n\nRun `hunt <command> -h` for the options of one command."
 
 
+class _CommandParser(argparse.ArgumentParser):
+    """The parser of one command. Words and flags may come in any order, on every Python hunt supports.
+
+    Plain argparse before Python 3.12.7 reads `push origin --delete feature` wrongly: the optional word `remote`
+    takes `origin`, the list of refspecs closes with nothing in it, and `feature` is left over ("unrecognized
+    arguments"). Reading the flags first and the words second (argparse's "intermixed" mode) gives the answer git
+    gives, and the same answer on 3.11, 3.12 and 3.13."""
+
+    _reading = False
+
+    def parse_known_args(self, args=None, namespace=None):
+        takes_the_rest = any(a.nargs in (argparse.REMAINDER, argparse.PARSER) for a in self._get_positional_actions())
+        if self._reading or takes_the_rest or args is None or "--" in args:
+            # `hunt bisect run <command...>` must keep every word as it is, and everything after a `--` is a path:
+            # argparse already reads those the way git does, so they are left alone.
+            return super().parse_known_args(args, namespace)
+        self._reading = True                                # on 3.11 the intermixed reader calls this method again
+        try:
+            return self.parse_known_intermixed_args(args, namespace)
+        finally:
+            self._reading = False
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="hunt", formatter_class=argparse.RawDescriptionHelpFormatter,
                                 description="CodeHunter: a Git implementation written from scratch in Python that also reviews\n"
@@ -64,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--explain", action="store_true",
                    help="learning mode: narrate low-level object/ref/index writes on stderr")
     p.add_argument("--version", action="version", version=f"hunt version {__version__}")
-    sub = p.add_subparsers(dest="command", metavar="<command>")
+    sub = p.add_subparsers(dest="command", metavar="<command>", parser_class=_CommandParser)
     helps: dict[str, str] = {}
 
     def add(name: str, func, help: str) -> argparse.ArgumentParser:
@@ -245,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("push", push.cmd_push, "send commits to a remote")
     sp.add_argument("-u", "--set-upstream", action="store_true", help="remember this remote branch as upstream")
     sp.add_argument("-f", "--force", action="store_true", help="overwrite even if not a fast-forward")
-    sp.add_argument("--delete", action="store_true", help="delete the named remote branches/tags")
+    sp.add_argument("-d", "--delete", action="store_true", help="delete the named remote branches/tags")
     sp.add_argument("--tags", action="store_true", help="push all tags")
     sp.add_argument("remote", nargs="?")
     sp.add_argument("refspecs", nargs="*", metavar="refspec")

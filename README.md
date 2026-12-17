@@ -352,7 +352,7 @@ One package, `codehunter/`, one file per idea. The review modules sit beside the
 
 ## How it's verified
 
-`python3 -I -m unittest discover -s tests` runs **559 tests** (about thirteen minutes). Install `.[ai]` first, because the
+`python3 -I -m unittest discover -s tests` runs **566 tests** (about thirteen minutes). Install `.[ai]` first, because the
 review tests import LangGraph, LangChain and Celery; the ones that need Postgres/pgvector (`pip install pixeltable-pgserver`)
 or `redis-server` skip themselves when those are missing. Wherever real git can answer the same question, the tests run the
 *same operation through real git* and compare, instead of asserting hard-coded strings:
@@ -373,7 +373,8 @@ internet and is opt-in); on 3.13 the Postgres and Redis tests were run as a sepa
 real internet are opt-in (`CODEHUNTER_NETWORK_TESTS=1`).
 
 **Not** verified: the quality of a real local model's answers (no model could run where this was built; the tests use
-scripted models and the rule-based fallback), docker compose, a real Windows machine, and the GitHub Actions file. The
+scripted models and the rule-based fallback), docker compose, and a real Windows machine beyond the Windows smoke job of the
+GitHub Actions file (its first run found five real problems, all fixed in this version; see GUIDE.md, D4b). The
 parallel speed-up measured was 2.5x with four workers on twelve files that each wait half a second for a scripted model;
 real speed-ups depend on your hardware, because a local model usually saturates one GPU.
 

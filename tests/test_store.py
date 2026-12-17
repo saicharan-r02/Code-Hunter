@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import ROOT, GitTestCase
+from helpers import ROOT, GitTestCase, pgvector_problem
 
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -35,9 +35,7 @@ def setUpModule():
     if HAVE_PG:
         _PG["dir"] = tempfile.mkdtemp(prefix="pgdata-")
         _PG["server"] = pixeltable_pgserver.get_server(_PG["dir"], cleanup_mode="stop")
-        import psycopg as pg
-        with pg.connect(_PG["server"].get_uri(), autocommit=True) as c:
-            c.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        _PG["problem"] = pgvector_problem(_PG["server"].get_uri())
 
 
 def tearDownModule():
@@ -314,6 +312,8 @@ class SqliteMemory(Memory, GitTestCase):
 @unittest.skipUnless(HAVE_PG, "needs psycopg and pixeltable_pgserver (pip install 'psycopg[binary]' pixeltable-pgserver)")
 class PostgresMemory(Memory, GitTestCase):
     def make_store(self):
+        if _PG.get("problem"):
+            self.skipTest(_PG["problem"])
         import psycopg as pg
         uri = _PG["server"].get_uri()
         with pg.connect(uri, autocommit=True) as c:             # a clean database for every test

@@ -26,6 +26,35 @@ LAUNCH = ("import sys\nroot = sys.argv.pop(1)\n"
           "from codehunter.main import main\nsys.exit(main())")
 
 
+def pgvector_problem(uri: str) -> str:
+    """"" when the test PostgreSQL server can load the pgvector extension, else a sentence saying why it cannot.
+
+    The Postgres tests are about codehunter, not about the server binary that pixeltable-pgserver brings along. On one
+    GitHub runner that binary crashed while loading pgvector ("server closed the connection unexpectedly") although the
+    very same test passed on the next job: such a machine skips these tests, with the reason, instead of failing them."""
+    import time
+    import psycopg
+    last = ""
+    for attempt in range(2):                                      # a crash makes the server restart itself: one more try
+        try:
+            with psycopg.connect(uri, autocommit=True, connect_timeout=30) as c:
+                c.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            return ""
+        except psycopg.Error as exc:
+            last = f"{type(exc).__name__}: {str(exc).strip().splitlines()[0] if str(exc).strip() else ''}"
+            time.sleep(3)
+    return f"the test PostgreSQL server of this computer cannot load pgvector ({last})"
+
+
+def launcher(path: str) -> list[str]:
+    """How to start one of the launcher scripts (your_program.sh, bin/hunt).
+
+    The scripts must carry the run permission in Git, because that is how CodeCrafters starts them
+    (tests/test_launchers.py checks it and says how to fix it). When they do not, the other tests still run
+    them through `sh`, so one missing permission shows up as one clear failure, not as dozens of confusing ones."""
+    return [path] if os.access(path, os.X_OK) else ["sh", path]
+
+
 class GitTestCase(unittest.TestCase):
     """Each test gets an empty sandbox and helpers to drive both implementations."""
 

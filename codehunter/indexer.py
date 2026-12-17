@@ -22,8 +22,12 @@ MAX_EMBED_CHARS = 6000
 
 
 def repo_id_for(repo) -> str:
-    """A stable id for a working copy: its folder name plus a short hash of its absolute path."""
-    root = os.path.abspath(repo.work_tree)
+    """A stable id for a working copy: its folder name plus a short hash of its real path.
+
+    The real path, so that one folder has one id however it is reached: a program started inside the folder sees its
+    real location, while another one may have been handed a path through a symlink (on macOS the temporary folders
+    /var/... are really /private/var/...). With the plain path the two would keep their reviews apart."""
+    root = os.path.realpath(repo.work_tree)
     digest = hashlib.blake2b(os.path.normcase(root).encode(), digest_size=4).hexdigest()
     return f"{os.path.basename(root) or 'repo'}-{digest}"
 

@@ -397,6 +397,16 @@ git push origin main
 * If the push is rejected because GitHub has newer commits: `git pull --rebase origin main`, then push again. Never `--force`.
 * Do not run `hunt init`, `hunt review`, `hunt watch` or `hunt auto on` in `C:\Code-Hunter`. If the folder shows up on the
   dashboard, `hunt forget` inside it takes it off.
+* **Two files must be executable on GitHub.** Windows does not record the "run" permission, so `your_program.sh` and
+  `bin/hunt` are stored without it, and then every Linux and macOS test run (GitHub Actions too) fails with
+  `PermissionError: ... your_program.sh`. Fix it once:
+
+  ```powershell
+  git update-index --chmod=+x your_program.sh bin/hunt
+  git ls-files -s your_program.sh bin/hunt       # both lines must start with 100755
+  git commit -m "Make the launcher scripts executable"
+  git push origin main
+  ```
 
 ### D4. Check the project before you push
 
@@ -408,6 +418,20 @@ hunt scan --worktree
 `--worktree` reviews the files on disk, so it needs no hunt repository and does not touch `.git`. It should list no
 findings in the source (only duplicated blocks, mostly repeated set-up lines in the tests). For the full health score
 (`hunt health`, out of 100), run it inside a hunt project, such as `C:\demo`.
+
+### D4b. If a GitHub Actions job is red
+
+Open https://github.com/saicharan-r02/Code-Hunter/actions, click the newest run, click the red job, and open the step
+called **Unit tests**. Scroll to the bottom: the lines that start with `ERROR:` or `FAIL:` name the tests that broke.
+The first run of this project found these (all fixed in the project now):
+
+| What the log said | The cause |
+|---|---|
+| `PermissionError ... your_program.sh` | the file has no run permission in Git (the box above) |
+| `unrecognized arguments: feature` on `push origin --delete` | Python 3.11 reads flags among words differently; hunt now reads them the same on every Python |
+| `bisect did not converge`, `'bad'` with quotes | newer `git` quotes words in its bisect messages; the tests now compare without the quotes |
+| `hunt log --reviews` finds nothing on macOS | macOS temp folders are symlinks: one folder had two ids; the id now uses the real path |
+| `100755 not found` on Windows | a Windows disk has no executable bit; the test now sets it through git |
 
 ### D5. Make the GitHub page look good
 
@@ -524,7 +548,7 @@ When real git has an equivalent, test against it: use `Twin` (see `tests/test_lo
 **both** tools and compares. That is how codehunter got its byte-for-byte compatibility.
 Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 
-> The full suite (559 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
+> The full suite (566 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
 > **WSL**: run `wsl --install` once in an administrator PowerShell, restart, open "Ubuntu", then
 > `cd /mnt/c/codehunter && python3 -m unittest discover -s tests`. Day to day on plain Windows, `hunt selftest` is your test.
 

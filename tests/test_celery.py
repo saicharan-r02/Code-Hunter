@@ -14,7 +14,7 @@ import tempfile
 import time
 import unittest
 
-from helpers import ROOT, GitTestCase
+from helpers import ROOT, GitTestCase, pgvector_problem
 
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -225,6 +225,10 @@ class RealWorkersOnPostgres(RealWorkers):
     def make_db(self):
         import psycopg
         uri = STATE["pg"].get_uri()
+        if "problem" not in STATE:
+            STATE["problem"] = pgvector_problem(uri)
+        if STATE["problem"]:
+            self.skipTest(STATE["problem"])
         with psycopg.connect(uri, autocommit=True) as c:
             c.execute("DROP SCHEMA public CASCADE")
             c.execute("CREATE SCHEMA public")
