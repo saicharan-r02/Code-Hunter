@@ -11,6 +11,17 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# Real git starts "git maintenance run --auto" after commit, merge, fetch, receive-pack and more. Since git 2.48 that job
+# detaches, so a file like objects/maintenance.lock can appear and vanish a moment AFTER the command has returned.
+# A test that compares a folder before and after must not race with it (the macOS runner did: 4 tests failed
+# although hunt had not touched the folder). Every real git the tests start gets these settings.
+NO_BACKGROUND_WORK = {
+    "GIT_CONFIG_COUNT": "3",
+    "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0",
+    "GIT_CONFIG_KEY_2": "receive.autogc", "GIT_CONFIG_VALUE_2": "false",
+}
+
 
 class GitHTTPServer:
     def __init__(self, project_root: str, env: dict | None = None,
@@ -53,6 +64,7 @@ class GitHTTPServer:
                     "CONTENT_LENGTH": str(len(body)), "REMOTE_ADDR": "127.0.0.1",
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                     "REMOTE_USER": user,                     # lets http-backend accept receive-pack
+                    **NO_BACKGROUND_WORK,
                 }
                 if self.headers.get("Git-Protocol"):
                     env["GIT_PROTOCOL"] = self.headers["Git-Protocol"]

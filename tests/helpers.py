@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from gitserver import NO_BACKGROUND_WORK
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Most tests put hunt and real git side by side in one folder, so they run in the compat mode that keeps the
@@ -74,6 +76,7 @@ class GitTestCase(unittest.TestCase):
             "GIT_COMMITTER_EMAIL": "committer@example.com",
             "PYTHONPATH": ROOT,
             "LC_ALL": "C",
+            **NO_BACKGROUND_WORK,
         }
         self.clock = 0
         self.tick()

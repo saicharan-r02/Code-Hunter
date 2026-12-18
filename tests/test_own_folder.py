@@ -281,6 +281,23 @@ class ForeignGitFolderTests(OwnFolderFixture):
         self.assertEqual(fingerprint(os.path.join(main, ".git")), before)
 
 
+class RealGitStaysQuietTests(OwnFolderFixture):
+    """Real git must not start its background maintenance in these tests. That job makes files such as
+    objects/maintenance.lock appear in .git for a moment after a commit, and the byte-for-byte checks above
+    failed on the macOS runner because of it (hunt had not touched the folder)."""
+
+    def test_git_in_the_tests_has_background_maintenance_switched_off(self):
+        path = self.foreign_git_project()
+        self.assertEqual(self.git_out("config", "--get", "maintenance.auto", cwd=path).strip(), "false")
+        self.assertEqual(self.git_out("config", "--get", "gc.auto", cwd=path).strip(), "0")
+        self.assertFalse(os.path.exists(os.path.join(path, ".git", "objects", "maintenance.lock")))
+
+    def test_the_throw_away_git_server_is_quiet_too(self):
+        from gitserver import NO_BACKGROUND_WORK
+        self.assertEqual(NO_BACKGROUND_WORK["GIT_CONFIG_COUNT"], str(len([k for k in NO_BACKGROUND_WORK if k.startswith("GIT_CONFIG_KEY_")])))
+        self.assertIn("receive.autogc", NO_BACKGROUND_WORK.values())
+
+
 class AdoptTests(OwnFolderFixture):
     def real_git_clone(self, srv, name="existing"):
         dest = os.path.join(self.tmp, name)

@@ -432,6 +432,7 @@ The first run of this project found these (all fixed in the project now):
 | `bisect did not converge`, `'bad'` with quotes | newer `git` quotes words in its bisect messages; the tests now compare without the quotes |
 | `hunt log --reviews` finds nothing on macOS | macOS temp folders are symlinks: one folder had two ids; the id now uses the real path |
 | `100755 not found` on Windows | a Windows disk has no executable bit; the test now sets it through git |
+| `objects/maintenance.lock` in a `.git` fingerprint (macOS, `test_own_folder`) | new `git` runs a background clean-up job after a commit and it leaves that file for a moment; hunt did not touch the folder, and the tests now switch that job off |
 
 ### D5. Make the GitHub page look good
 
@@ -548,7 +549,7 @@ When real git has an equivalent, test against it: use `Twin` (see `tests/test_lo
 **both** tools and compares. That is how codehunter got its byte-for-byte compatibility.
 Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 
-> The full suite (566 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
+> The full suite (568 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
 > **WSL**: run `wsl --install` once in an administrator PowerShell, restart, open "Ubuntu", then
 > `cd /mnt/c/codehunter && python3 -m unittest discover -s tests`. Day to day on plain Windows, `hunt selftest` is your test.
 

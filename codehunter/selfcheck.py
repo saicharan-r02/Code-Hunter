@@ -87,6 +87,10 @@ class Lab:
         # (`hunt` itself keeps its repository in .hunt; the "own folder" check below proves that part.)
         env.update(HOME=self.home, USERPROFILE=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
                    CODEHUNTER_REPO_DIR=".git")
+        # Newer git detaches a background "maintenance" job after a commit; it can still hold a lock file in the
+        # temporary folder when selfcheck wants to delete it (Windows refuses). Real git here does its work and stops.
+        env.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
+                   GIT_CONFIG_KEY_1="gc.auto", GIT_CONFIG_VALUE_1="0")
         self.env = env
 
     def fresh(self, name: str) -> str:
