@@ -30,13 +30,19 @@ def run_report(store, run_id: str, include_dismissed: bool = False) -> dict | No
             "similar": sorted(similar.values(), key=lambda s: -s["similarity"]), "totals": summarize(ok)}
 
 
-def render_text(report: dict, show_code: bool = False) -> str:
-    """Plain ASCII, so it reads the same in PowerShell, cmd and a terminal."""
+def render_text(report: dict, show_code: bool = False, saved: bool = False) -> str:
+    """Plain ASCII, so it reads the same in PowerShell, cmd and a terminal.
+
+    ``saved`` is a review that was made earlier and is only shown again: its old "3 reviewed, 0 reused" counts would
+    contradict "0 of 3 files need a review" printed just above it, so they are left out."""
     run, out = report["run"], []
     summary = run["summary"]
     reviewed = summary.get("queued", run["total"])
-    out.append(f"Run {run['id']}  commit {run['commit_sha'][:7]}  {run['total']} files "
-               f"({reviewed} reviewed, {summary.get('reused', 0)} reused)  status: {run['status']}")
+    if saved:
+        out.append(f"Saved review {run['id']}  commit {run['commit_sha'][:7]}  {run['total']} files  status: {run['status']}")
+    else:
+        out.append(f"Run {run['id']}  commit {run['commit_sha'][:7]}  {run['total']} files "
+                   f"({reviewed} reviewed, {summary.get('reused', 0)} reused)  status: {run['status']}")
     modes = sorted({f["mode"] for f in report["files"] if f["mode"] and not f["reused"]})
     if modes:
         out.append(f"reviewer: {', '.join(modes)}   executor: {summary.get('executor', '?')}")

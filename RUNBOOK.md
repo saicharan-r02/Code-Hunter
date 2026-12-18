@@ -332,7 +332,8 @@ hunt review
 ```
 
 Expect `0 of 3 files need a review (3 reused from the last review)` and the line `no new run was added`: it shows the
-review that is already there instead of adding a copy of it to the dashboard. (`hunt review --force` reviews everything again on purpose.)
+review that is already there instead of adding a copy of it to the dashboard; the list under it starts with `Saved review ...` (nothing is reviewed again).
+(`hunt review --force` reviews everything again on purpose.)
 
 **Test 2: change one file and only that file is reviewed.**
 

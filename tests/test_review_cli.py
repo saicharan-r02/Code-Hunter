@@ -79,12 +79,17 @@ class ReviewCli(GitTestCase):
         self.assertIn(f"run {first}: 0 of 2 files need a review", again)
         self.assertIn("no new run was added", again)
         self.assertIn("Totals:", again)                                  # the old review is shown, not nothing
+        self.assertIn(f"Saved review {first}", again)                    # and it is called what it is, with no old counts
+        self.assertNotIn("reviewed, 0 reused)", again)                   # that would contradict "0 of 2 files need a review"
+        self.assertNotIn("reviewed 2/2", again)                          # nothing is being reviewed now
         self.assertEqual(self.run_ids(), [first])
         self.assertEqual(json.loads(self.pg_out("review", "--json"))["run"]["id"], first)
         self.assertEqual(self.run_ids(), [first])
         forced = self.pg_out("review", "--force")                        # --force really does it again
         self.assertIn("2 of 2 files need a review", forced)
         self.assertNotIn("no new run was added", forced)
+        self.assertNotIn("Saved review", forced)                         # a forced review is a real new run
+        self.assertIn("reviewed 2/2", forced)
         self.assertEqual(len(self.run_ids()), 2)
 
     def repo_names(self):

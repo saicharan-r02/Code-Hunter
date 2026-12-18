@@ -209,15 +209,16 @@ def cmd_review(args) -> int:
     def progress(done, total):
         if not args.quiet and not args.json:
             print(f"\r  reviewed {done}/{total}", end="", flush=True)
-    row = pipeline.wait_for_run(info["run"], settings, progress=progress)
-    if not args.quiet and not args.json:
+    showing = not args.quiet and not args.json
+    row = pipeline.wait_for_run(info["run"], settings, progress=None if same else progress)   # a saved review: nothing is running
+    if showing and not same:
         print()
     rt = pipeline.get_runtime(settings)
     report = run_report(rt.store, info["run"])
     if args.json:
         print(json.dumps(report, indent=2, default=str))
     elif not args.quiet:
-        print(render_text(report, show_code=args.code))
+        print(render_text(report, show_code=args.code, saved=bool(same)))
     else:
         print(f"run {info['run']} finished: {report['totals']['confirmed']} confirmed findings")
     return 0 if row["status"] in ("done", "done-with-errors") else 1
