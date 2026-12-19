@@ -14,7 +14,7 @@ You can stop at any level; the earlier ones are enough to use the project.
 | 5 | A real local model reviews your code | Ollama (free) |
 | 6 | PostgreSQL + pgvector memory, and Redis + Celery workers reviewing in parallel | Docker Desktop (free) |
 | 7 | A GitHub push starts a review | a free GitHub account, a tunnel |
-| 8 | The project's own 568 unit tests | Level 3 |
+| 8 | The project's own 578 unit tests | Level 3 |
 
 Everything here is free. No API key is needed anywhere (the optional hosted-model support was not added).
 Commands are for **Windows PowerShell**; Mac/Linux notes are at the end.
@@ -484,6 +484,11 @@ timeout, that is the first thing to check. The selftest removes its own temporar
 Start more workers (more windows) to review more files at once; in my Linux sandbox 4 workers were about 2.5x faster than
 one thread on a batch of files; on yours it depends on your hardware and (with a real model) on how much memory Ollama has.
 
+If a worker is killed while it works, its file is done again by another worker. In the rare case that Redis loses a task
+(the worker died in the moment Redis handed it over), hunt notices after about 20 seconds that Redis holds nothing but a file
+has no review, and sends that file again. You do not need to do anything; `CODEHUNTER_LOST_CHECK_SECONDS` (default 10) sets
+how often it looks.
+
 To run the whole stack (Postgres, Redis, Ollama, dashboard, workers) in one go instead: `docker compose up -d --build`
 (see the README). I could not run Docker where I built this, so treat the compose file as unproven until you run it.
 
@@ -522,7 +527,7 @@ that is the pass). `hunt selftest` checks the same signature rule automatically.
 
 ---
 
-## Level 8: the project's own unit tests (568 of them)
+## Level 8: the project's own unit tests (578 of them)
 
 ```powershell
 cd C:\Code-Hunter

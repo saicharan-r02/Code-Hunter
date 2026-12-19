@@ -67,6 +67,7 @@ def setUpModule():
     os.environ["CODEHUNTER_REDIS_URL"] = STATE["redis_url"]
     os.environ["CODEHUNTER_VISIBILITY_TIMEOUT"] = "4"                     # production default: 900 s
     os.environ["CODEHUNTER_RESTORE_INTERVAL"] = "2"                       # production default: 30 s
+    os.environ["CODEHUNTER_LOST_CHECK_SECONDS"] = "1"                     # production default: 10 s
     server, url, calls = fake_ollama.start(delay=DELAY)
     STATE.update(ollama=server, ollama_url=url, calls=calls)
     if HAVE_PG:
@@ -152,6 +153,9 @@ class RealWorkers(GitTestCase):
                 return
         self.fail("workers did not start:\n" + self.worker_log())
 
+    def questions_asked(self):
+        return sum(1 for path, _ in STATE["calls"] if path == "/api/chat")
+
     def run_review(self, force=True, timeout=90):
         started = time.time()
         info = self.pipeline.start_review(self.work, settings=self.settings, executor="celery", force=force)
@@ -195,6 +199,11 @@ class RealWorkers(GitTestCase):
         deadline = time.time() + 30
         while time.time() < deadline and store.get_run(info["run"])["done"] < 3:
             time.sleep(0.05)
+        # Three files are done, so the worker is between two files. Wait for its next question to the model: from then on it is
+        # in the middle of a file for at least half a second. (The moment between two files is different: see the next test.)
+        asked = self.questions_asked()
+        while time.time() < deadline and self.questions_asked() <= asked:
+            time.sleep(0.005)
         os.killpg(proc.pid, signal.SIGKILL)                                  # no warning, no clean shutdown
         proc.wait(10)
         done_when_killed = store.get_run(info["run"])["done"]
@@ -209,6 +218,26 @@ class RealWorkers(GitTestCase):
                       f"queue length: {client.llen('codehunter')}\n{self.worker_log()}")
         self.assertEqual((row["status"], row["done"], row["total"]), ("done", FILES, FILES), self.worker_log())
         self.assertEqual(len(store.reviews(info["run"])), FILES)
+
+    def test_a_task_that_redis_loses_is_sent_again(self):
+        """Redis gives a task to a worker one moment before the worker writes it down. A worker killed in that moment takes the
+        task with it (this once left a run at 11 of 12 files on GitHub). Here the same thing is made to happen on purpose:
+        one task is taken out of the queue before any worker is running. The run must still finish, with all 12 files."""
+        import redis as r
+        client = r.Redis.from_url(STATE["redis_url"])
+        info = self.pipeline.start_review(self.work, settings=self.settings, executor="celery", force=True)
+        self.assertEqual(client.llen("codehunter"), FILES)
+        self.assertFalse(self.pipeline.broker_is_empty(STATE["redis_url"], "codehunter"))        # twelve tasks are waiting
+        self.assertIsNotNone(client.rpop("codehunter"))                                          # ... and now only eleven
+        self.start_worker(2, "w1")
+        self.wait_for_workers(1)
+        store = self.pipeline.get_runtime(self.settings).store
+        row = self.pipeline.wait_for_run(info["run"], self.settings, timeout=60)
+        self.assertEqual((row["status"], row["done"], row["total"]), ("done", FILES, FILES), self.worker_log())
+        self.assertGreaterEqual(row["summary"]["requeued"], 1)
+        self.assertEqual(len(store.reviews(info["run"])), FILES)
+        self.assertTrue(all(rev["status"] == "ok" for rev in store.reviews(info["run"])))
+        self.assertTrue(self.pipeline.broker_is_empty(STATE["redis_url"], "codehunter"))          # nothing is left behind
 
     def test_with_no_worker_running_auto_falls_back_to_threads_and_still_finishes(self):
         info = self.pipeline.start_review(self.work, settings=self.settings, executor="auto", force=True)

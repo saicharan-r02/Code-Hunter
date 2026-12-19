@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -53,6 +54,7 @@ def get_runtime(settings: Settings | None = None) -> Runtime:
 
 
 def forget_runtimes() -> None:
+    stop_guards()
     with _lock:
         for rt in _runtimes.values():
             rt.store.close()
@@ -89,6 +91,12 @@ def _reader(repo, store, repo_id):
     return read
 
 
+def error_result(path: str, blob: str, message: str) -> dict:
+    """What is stored for a file that could not be reviewed (the run still finishes, with this one marked as an error)."""
+    return {"path": path, "blob": blob, "mode": "error", "error": message[:500], "findings": [], "duplicates": [], "similar": [],
+            "notes": [], "counts": {"confirmed": 0, "unverified": 0, "dismissed": 0}}
+
+
 def review_task(run: str, repo_path: str, repo_id: str, path: str, blob: str, project: dict, sig: str, settings: Settings | None = None) -> dict:
     """Review ONE file. Runs inside a Celery worker or a thread; never raises (a failure is recorded as the file's review)."""
     from .repo import Repository
@@ -102,8 +110,7 @@ def review_task(run: str, repo_path: str, repo_id: str, path: str, blob: str, pr
         result["sig"] = sig
         status = "ok"
     except Exception as exc:                                     # one bad file must not stop the run
-        result = {"path": path, "blob": blob, "mode": "error", "error": f"{type(exc).__name__}: {exc}"[:500], "findings": [],
-                  "duplicates": [], "similar": [], "notes": [], "counts": {"confirmed": 0, "unverified": 0, "dismissed": 0}}
+        result = error_result(path, blob, f"{type(exc).__name__}: {exc}")
         status = "error"
     done, total = rt.store.save_review(run, path, blob, status, result, time.time() - started)
     if done >= total:
@@ -127,6 +134,116 @@ def workers_online(timeout: float = 1.5) -> list[str]:
         return sorted(reply)
     except Exception:
         return []
+
+
+# ------------------------------------------------------------------ a task that Redis handed over and then lost
+MAX_RESENDS = 3
+
+
+def broker_is_empty(redis_url: str, queue: str) -> bool:
+    """True only when Redis shows no waiting task and no task being worked on for this queue.
+
+    ``False`` also means "could not find out": the guard below then does nothing, which is the safe answer."""
+    try:
+        import redis
+        client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=5)
+        for key in client.scan_iter(match=queue + "*", count=200):         # the list(s) of waiting tasks
+            if client.type(key) == b"list" and client.llen(key):
+                return False
+        for raw in client.hvals("unacked"):                                # tasks a worker has taken and not finished
+            if json.loads(raw)[-1] == queue:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+class LostTaskGuard:
+    """Watches one run that was sent to Celery workers, and sends a file again if its task has vanished.
+
+    Redis gives a task to a worker one moment *before* the worker writes it into its "unacked" list. A worker killed in that
+    moment takes the task with it, and the run would wait for ever for its last file. So: when Redis holds nothing for this
+    queue (nothing waiting, nothing being worked on) in two looks in a row, and the run still has files without a review,
+    those files are sent again (reviews are idempotent, so a double run is harmless). A file is sent at most ``max_resends``
+    times; after that it is stored as an error, so the run always ends."""
+
+    def __init__(self, run: str, jobs: list[dict], settings: Settings, *, queue: str, max_resends: int = MAX_RESENDS,
+                 broker_empty=None, publish=None):
+        self.run, self.jobs, self.max_resends = run, list(jobs), max_resends
+        self.rt = get_runtime(settings)
+        self.broker_empty = broker_empty or (lambda: broker_is_empty(settings.redis_url, queue))
+        self.publish = publish or self._publish
+        self.queue, self.quiet, self.sent = queue, 0, {}
+
+    def _publish(self, job: dict) -> None:
+        from .tasks import review_file_task
+        review_file_task.apply_async(kwargs=job, queue=self.queue)
+
+    def check(self) -> bool:
+        """Look once. Returns False when there is nothing more to watch (the run has ended)."""
+        store = self.rt.store
+        row = store.get_run(self.run)
+        if row is None or row["status"] != "running":
+            return False
+        self.quiet = self.quiet + 1 if self.broker_empty() else 0
+        if self.quiet < 2:
+            return True
+        self.quiet = 0
+        have = store.review_paths(self.run)
+        resent = 0
+        for job in self.jobs:
+            if job["path"] in have:
+                continue
+            tries = self.sent.get(job["path"], 0)
+            if tries < self.max_resends:
+                self.publish(job)
+                self.sent[job["path"]] = tries + 1
+                resent += 1
+                continue
+            message = f"the review task was lost {tries} times in the queue and sent again each time; run `hunt review --force` to try again"
+            done, total = store.save_review(self.run, job["path"], job["blob"], "error", error_result(job["path"], job["blob"], message))
+            if done >= total:
+                finalize_run(store, self.run)
+        if resent:
+            store.update_run_summary(self.run, {"requeued": sum(self.sent.values())})
+        return True
+
+
+_guards: dict = {}
+
+
+def start_guard(guard: LostTaskGuard, interval: float | None = None) -> threading.Thread:
+    """Run ``guard.check()`` every few seconds on a background thread until the run ends."""
+    interval = float(os.environ.get("CODEHUNTER_LOST_CHECK_SECONDS", "10")) if interval is None else interval
+    stop = threading.Event()
+
+    def loop() -> None:
+        try:
+            while not stop.wait(interval):
+                try:
+                    if not guard.check():
+                        break
+                except Exception:                                    # Redis or the database blinked: look again next time
+                    continue
+        finally:
+            guard.rt.store.close()                                   # this thread's own database connection
+            with _lock:
+                _guards.pop(guard.run, None)
+
+    thread = threading.Thread(target=loop, name=f"codehunter-guard-{guard.run}", daemon=True)
+    with _lock:
+        _guards[guard.run] = (thread, stop)
+    thread.start()
+    return thread
+
+
+def stop_guards() -> None:
+    with _lock:
+        running = list(_guards.values())
+    for _, stop in running:
+        stop.set()
+    for thread, _ in running:
+        thread.join(30)
 
 
 def choose_executor(wanted: str, settings: Settings) -> tuple[str, str]:
@@ -157,6 +274,7 @@ def _inline_pool(threads: int) -> ThreadPoolExecutor:
 
 def shutdown_pool() -> None:
     """Stop the review threads (and so close the database connections they hold, which Windows needs before a folder can be deleted)."""
+    stop_guards()
     with _lock:
         pool = _pool.pop("pool", None)
         _pool.pop("size", None)
@@ -231,13 +349,16 @@ def start_review(path: str = ".", rev: str = "HEAD", *, executor: str = "auto", 
     queue_error = ""
     if mode == "celery":
         try:
+            from .celery_app import QUEUE
             from .tasks import review_file_task
             rt.store.update_run_summary(run, {"executor": mode, "queued": len(jobs), "reused": reused})   # before any task can finish
             for job in jobs:
-                review_file_task.apply_async(kwargs=job, queue="codehunter")
+                review_file_task.apply_async(kwargs=job, queue=QUEUE)
         except Exception as exc:                                  # the queue is down: do the work here instead
             mode, why = "inline", f"could not reach the queue ({type(exc).__name__}); reviewing in this process"
             queue_error = why
+    if mode == "celery":
+        start_guard(LostTaskGuard(run, jobs, s, queue=QUEUE))      # sends a file again if Redis loses its task
     if mode != "celery":
         rt.store.update_run_summary(run, {"executor": mode, "queued": len(jobs), "reused": reused})
     if mode == "inline":

@@ -404,6 +404,10 @@ class Store:
             r["data"] = json.loads(r["data"])
         return rows
 
+    def review_paths(self, run: str) -> set[str]:
+        """The files of this run that already have a review (so the others are still missing)."""
+        return {r["path"] for r in self.db.all("SELECT path FROM reviews WHERE run=?", (run,))}
+
     def get_review(self, run: str, path: str) -> dict | None:
         row = self.db.one("SELECT path, blob, status, data, seconds FROM reviews WHERE run=? AND path=?", (run, path))
         if row:
