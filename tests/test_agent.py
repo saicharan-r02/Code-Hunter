@@ -204,6 +204,24 @@ class WithModel(AgentBase):
         self.assertEqual(got["mode"], "model:fake-coder")
         self.assertGreaterEqual(got["counts"]["dismissed"], 1)
 
+    def test_a_model_cannot_make_an_unused_import_or_variable_disappear(self):
+        """A small model once said "false alarm" to every finding of a file, including an unused import. Those two kinds are
+        facts read from the syntax tree, so the model's doubt is shown (as unverified) but the finding stays."""
+        def judge(user):
+            ids = [int(line.split()[1].rstrip(":")) for line in user.splitlines() if line.startswith("id ")]
+            verdicts = [{"id": i, "real": False, "reason": "looks fine"} for i in ids]
+            return '{"verdicts": %s}' % str(verdicts).replace("False", "false").replace("'", '"')
+        got = self.review(self.agent(fake(judge=judge)), "report.py")
+        by_kind = {}
+        for f in got["findings"]:
+            by_kind.setdefault(f["kind"], []).append(f)
+        self.assertTrue(by_kind["unused-import"] and by_kind["unused-variable"])
+        for f in by_kind["unused-import"] + by_kind["unused-variable"]:
+            self.assertEqual(f["verdict"], "unverified")
+            self.assertEqual(f["reason"], "the model doubts this, but the analyser is certain: looks fine")
+        self.assertEqual({f["verdict"] for f in by_kind["dead-function"]}, {"dismissed"})   # a guess about use stays the model's call
+        self.assertGreaterEqual(got["counts"]["unverified"], 3)
+
     def test_model_can_decide_a_duplicate_is_not_worth_extracting(self):
         model = fake(dup='{"verdicts": [{"id": 0, "worth": false, "reason": "intentionally separate"}]}')
         got = self.review(self.agent(model), "report.py")

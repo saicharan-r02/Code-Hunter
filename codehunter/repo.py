@@ -551,8 +551,25 @@ class Repository:
         return Index.read(self.index_path)
 
     def save_index(self, index: Index) -> None:
+        self._forget_stale_stats(index)
         index.write(self.index_path)
         self._mode_cache = None
+
+    def _forget_stale_stats(self, index: Index, window: int = 60) -> None:
+        """Drop the remembered file times of an entry whose file has been rewritten since (restore --source, stash pop).
+
+        Real git compares whole seconds: rewritten in the same second, with the same size, such a file would look
+        unchanged to it. Only files noted in the last ``window`` seconds can be mistaken like that."""
+        recent = time.time() - window
+        for path, e in list(index.entries.items()):
+            if e.mtime_s < recent:
+                continue
+            try:
+                st = os.lstat(self.abs_path(path))
+            except OSError:
+                continue
+            if st.st_mtime_ns != e.mtime_total_ns:
+                index.entries[path] = IndexEntry(path, e.sha, e.mode)
 
     def _indexed_mode(self, rel: str) -> int | None:
         if self._mode_cache is None:

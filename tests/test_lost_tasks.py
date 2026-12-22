@@ -91,6 +91,13 @@ class GuardTests(unittest.TestCase):
         dead = Settings(redis_url="redis://127.0.0.1:9/0")
         self.assertFalse(pipeline.broker_is_empty(dead.redis_url, "codehunter"))
 
+    def test_the_worker_says_clearly_when_redis_is_not_running(self):
+        from codehunter.reviewcmds import redis_hint
+        hint = redis_hint(Settings(redis_url="redis://127.0.0.1:9/0"))
+        self.assertIn("Redis does not answer at redis://127.0.0.1:9/0", hint)
+        self.assertIn("docker start ch-redis", hint)
+        self.assertIn("docker compose start redis", hint)
+
     def test_the_background_thread_sends_the_file_and_stops_when_the_run_ends(self):
         run, guard = self.start(["a.py", "b.py"], reviewed=["a.py"])
         store = self.store

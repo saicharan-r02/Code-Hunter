@@ -14,7 +14,7 @@ You can stop at any level; the earlier ones are enough to use the project.
 | 5 | A real local model reviews your code | Ollama (free) |
 | 6 | PostgreSQL + pgvector memory, and Redis + Celery workers reviewing in parallel | Docker Desktop (free) |
 | 7 | A GitHub push starts a review | a free GitHub account, a tunnel |
-| 8 | The project's own 578 unit tests | Level 3 |
+| 8 | The project's own 581 unit tests | Level 3 |
 
 Everything here is free. No API key is needed anywhere (the optional hosted-model support was not added).
 Commands are for **Windows PowerShell**; Mac/Linux notes are at the end.
@@ -444,6 +444,11 @@ and the rule-based verdict was used for them. On a CPU-only laptop this one can 
 still write the helper function and check that it compiles. CodeHunter refuses a model server that is not on your
 computer or private network, so nothing is sent to an outside service.
 
+A model can be wrong. A small one (`qwen2.5-coder:3b`) once called all three planted problems of the demo false alarms,
+while `qwen2.5:7b` confirmed them. So for an unused import or an unused variable (facts read from the code) a model can
+only mark the finding `[unverified]`, with its reason; it cannot remove it. Use the biggest model your memory allows.
+`hunt findings --all` shows what was dismissed and why.
+
 What I could not check is **how good a real model's judgement is** on your code. Look at a few `confirmed` and
 `dismissed` findings in the dashboard and judge for yourself.
 
@@ -527,7 +532,7 @@ that is the pass). `hunt selftest` checks the same signature rule automatically.
 
 ---
 
-## Level 8: the project's own unit tests (578 of them)
+## Level 8: the project's own unit tests (581 of them)
 
 ```powershell
 cd C:\Code-Hunter

@@ -293,7 +293,7 @@ mkdir repos && cp -r /path/to/your/project repos/project
 docker compose up -d --build       # postgres+pgvector, redis, ollama, api, worker (the first start downloads the models)
 docker compose up -d --scale worker=4
 docker compose exec api hunt watch /repos/project --remote you/project
-docker compose exec api hunt review
+docker compose exec -w /repos/project api hunt review
 ```
 
 The dashboard is at http://127.0.0.1:8765 (it asks for the API token). **I could not run Docker where this was
@@ -352,7 +352,7 @@ One package, `codehunter/`, one file per idea. The review modules sit beside the
 
 ## How it's verified
 
-`python3 -I -m unittest discover -s tests` runs **578 tests** (about thirteen minutes). Install `.[ai]` first, because the
+`python3 -I -m unittest discover -s tests` runs **581 tests** (about thirteen minutes). Install `.[ai]` first, because the
 review tests import LangGraph, LangChain and Celery; the ones that need Postgres/pgvector (`pip install pixeltable-pgserver`)
 or `redis-server` skip themselves when those are missing. Wherever real git can answer the same question, the tests run the
 *same operation through real git* and compare, instead of asserting hard-coded strings:

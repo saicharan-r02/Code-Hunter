@@ -276,9 +276,21 @@ def cmd_serve(args) -> int:
     return serve(args.host, args.port)
 
 
+def redis_hint(settings: Settings) -> str:
+    """One clear sentence when Redis cannot be reached, or "" when it answers (so the worker does not start with 100 red errors)."""
+    from . import pipeline
+    if pipeline.broker_up(settings.redis_url, timeout=2.0):
+        return ""
+    return (f"Redis does not answer at {settings.redis_url}. Start it first (with Docker: `docker start ch-redis`, or "
+            "`docker compose start redis`), or set CODEHUNTER_REDIS_URL to the right address. The worker will keep trying.")
+
+
 def cmd_worker(args) -> int:
     from .celery_app import app
     import multiprocessing
+    hint = redis_hint(Settings.from_env())
+    if hint:
+        print(hint, file=sys.stderr)
     pool = args.pool or ("threads" if os.name == "nt" else "prefork")
     argv = ["worker", "-Q", "codehunter", "--pool", pool, "-c", str(args.concurrency or multiprocessing.cpu_count()),
             "--loglevel", "info", "-n", (args.name or "codehunter") + "@%h"]

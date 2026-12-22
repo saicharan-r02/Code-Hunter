@@ -201,6 +201,14 @@ class UndoingThings(Mirror):
         with self.assertRaises(AssertionError):
             self.pg("restore", "no-such-file", cwd=self.a)
 
+    def test_real_git_notices_a_restored_file_however_close_the_timing(self):
+        """Real git compares whole seconds. A file restored from an old commit has the same size here, so if the index
+        kept the old file's times, git could call it unchanged (this failed one test run). The times must be forgotten."""
+        self.pg("restore", "--source=HEAD~1", "d", cwd=self.a)
+        listed = self.git_out("ls-files", "--debug", "d/g.txt", cwd=self.a)
+        self.assertIn("size: 0", listed)
+        self.assertEqual(self.status(), " M d/g.txt\n")
+
     def test_reset_modes(self):
         self.pg("reset", "--soft", "HEAD~1", cwd=self.a)
         self.assertEqual(self.status(), "M  d/g.txt\nM  f.txt\n")

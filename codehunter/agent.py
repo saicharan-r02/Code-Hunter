@@ -24,6 +24,7 @@ from . import analysis
 from .llm import ask_json, model_label
 from .suggest import VERSION as SUGGEST_VERSION, Occurrence, synthesize_helper
 
+EXACT_KINDS = {"unused-import", "unused-variable"}            # facts from the syntax tree: a model may doubt them, not hide them
 JUDGE_SYSTEM = (
     "You are CodeHunter, a careful code reviewer running entirely on the user's own machine. A static analyser "
     "found the candidate problems listed below. For each one decide whether it is a real problem or a false alarm. "
@@ -197,8 +198,17 @@ class ReviewAgent:
             except (KeyError, TypeError, ValueError):
                 continue
             if 0 <= idx < len(batch) and isinstance(v.get("real"), bool):
-                out[idx]["verdict"] = "confirmed" if v["real"] else "dismissed"
-                out[idx]["reason"] = str(v.get("reason", ""))[:240]
+                reason = str(v.get("reason", ""))[:240]
+                if v["real"]:
+                    verdict = "confirmed"
+                elif out[idx]["kind"] in EXACT_KINDS and out[idx]["confidence"] == "high":
+                    # An unused import or variable is a fact read from the syntax tree. A small model that says "false alarm"
+                    # (it did, for all three, in a real run) may doubt it, but it may not make it disappear.
+                    verdict = "unverified"
+                    reason = ("the model doubts this, but the analyser is certain: " + reason).rstrip(": ")[:240]
+                else:
+                    verdict = "dismissed"
+                out[idx]["verdict"], out[idx]["reason"] = verdict, reason
         return out
 
     # ------------------------------------------------------------------ judging duplicates

@@ -85,6 +85,10 @@ services:
   api:
     <<: *hunter
     command: ["serve", "--host", "0.0.0.0", "--port", "8765"]
+    # /data holds what is pushed to hunt's own Git server; the volume keeps it when the container is rebuilt.
+    volumes:
+      - ./repos:/repos
+      - hunterdata:/data
     # Published on this computer only. Put a reverse proxy or tunnel in front of it for GitHub's webhook.
     ports:
       - "127.0.0.1:8765:8765"
@@ -92,6 +96,13 @@ services:
   worker:
     <<: *hunter
     command: ["worker"]
+    # The image's own health check opens the web page, which a worker does not have. A worker is healthy when it answers.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; from codehunter.celery_app import app; sys.exit(0 if app.control.inspect(timeout=5).ping() else 1)"]
+      interval: 30s
+      timeout: 20s
+      start_period: 30s
+      retries: 3
     environment:
       <<: *hunter-env
       CODEHUNTER_VISIBILITY_TIMEOUT: "900"
@@ -100,3 +111,4 @@ volumes:
   pgdata:
   redisdata:
   ollama:
+  hunterdata:

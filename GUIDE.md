@@ -550,7 +550,7 @@ When real git has an equivalent, test against it: use `Twin` (see `tests/test_lo
 **both** tools and compares. That is how codehunter got its byte-for-byte compatibility.
 Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 
-> The full suite (578 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
+> The full suite (581 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
 > **WSL**: run `wsl --install` once in an administrator PowerShell, restart, open "Ubuntu", then
 > `cd /mnt/c/codehunter && python3 -m unittest discover -s tests`. Day to day on plain Windows, `hunt selftest` is your test.
 
