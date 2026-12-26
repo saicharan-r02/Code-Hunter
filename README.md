@@ -217,6 +217,9 @@ Docker reads these from a `.env` file (start from [.env.example](.env.example)).
 | Variable | What it does | If not set |
 |---|---|---|
 | `CODEHUNTER_SIGNUP_CODE` | Invite code needed to sign up | only this computer can sign up |
+| `CODEHUNTER_SIGNUP` | `open` lets anyone sign up with no code | off |
+| `CODEHUNTER_ACCOUNT_MB` | Storage per account on a public server (the admin has no limit) | 500 |
+| `CODEHUNTER_ACCOUNT_REPOS` | Repositories per account on a public server | 20 |
 | `POSTGRES_PASSWORD` | Database password (set it before the first start) | a default meant for your own computer |
 | `CODEHUNTER_WEBHOOK_SECRET` | Turns on reviews of GitHub pushes | webhook off |
 | `CODEHUNTER_CHAT_MODEL` | Ollama model that judges findings | `qwen2.5-coder:7b` |
@@ -241,7 +244,7 @@ CodeHunter needs a disk that keeps files and a worker that keeps running, so ser
 * Repositories are private until their owner makes them public; only the owner can push or delete.
 * Passwords are stored as scrypt hashes, sign-in tokens as SHA-256 hashes.
 * A model server outside your machine or private network is refused unless you allow it.
-* On the internet, use HTTPS and a long invite code.
+* On the internet, use HTTPS. An invite code is safest; open sign-up has limits on new accounts and storage.
 
 ## Tests
 

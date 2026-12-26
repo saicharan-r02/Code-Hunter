@@ -232,9 +232,22 @@ sudo docker compose -f docker-compose.server.yml exec -T codehunter tar -C /data
 sudo docker compose -f docker-compose.server.yml exec -T postgres pg_dump -U hunter codehunter > backup.sql
 ```
 
+### Sign-up without an invite code
+
+To let anyone make an account, like on GitHub, run this on the server, in the project folder:
+
+```bash
+echo 'CODEHUNTER_SIGNUP=open' >> .env
+sudo docker compose -f docker-compose.server.yml up -d
+```
+
+One network address can make 5 new accounts in an hour. To go back to the invite code, remove that line from `.env`
+and run the second command again. Accounts that were already made stay.
+
 ### What to know before you share the address
 
-* Anyone with the invite code can make an account and push (up to 200 MB in one push). There is no limit on total
-  disk space per person, so give the code only to people you trust.
+* Anyone with the invite code can make an account and push.
+* On a public server every account except the first (the admin) can have 20 repositories and 500 MB, and pushes stop
+  when less than 2 GB of disk is free. One push on the server setup can be at most 50 MB.
 * There is no "forgot password" page and no e-mail.
 * The server reviews code with the built-in rules. A language model needs a much bigger server.

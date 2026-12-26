@@ -15,7 +15,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import browse, hosting, pipeline, triggers
+from . import browse, hosting, limits, pipeline, triggers
 from .accounts import SESSION_SECONDS, AccountError, Accounts
 from .errors import GitError
 from .settings import Settings
@@ -40,6 +40,7 @@ class Api:
         self.settings = settings
         self._workers = (0.0, [])
         self.accounts = Accounts(settings.db_url, settings.signup_code) if settings.accounts else None
+        self.signups = limits.SignupRate()
         self._review_locks: dict[str, threading.Lock] = {}
         self._reviewing: list[threading.Thread] = []
 
@@ -182,6 +183,16 @@ class Api:
     def wait_for_reviews(self, timeout: float = 60) -> None:
         for thread in list(self._reviewing):
             thread.join(timeout)
+
+    def limit_problem(self, owner: str, incoming: int = 0, new_repo: bool = False) -> str | None:
+        """Storage limits for everyone but the admin, on a server that strangers can reach."""
+        s = self.settings
+        if self.accounts is None or not (s.open_signup or s.trust_proxy):
+            return None
+        user = self.accounts.user(owner)
+        if user and user["admin"]:
+            return None
+        return limits.storage_problem(s, self.hosted_repos.root, owner, incoming, new_repo)
 
     def new_hosted(self, owner: str, name: str) -> None:
         """Keep new repositories private even if a public one with that name was deleted externally."""
@@ -415,6 +426,9 @@ def make_handler(api: Api, bound_host: str):
                 if not hosted.exists(owner, name):
                     if service != "git-receive-pack":
                         return self._git_text(404, "repository not found")
+                    problem = api.limit_problem(owner, new_repo=True)
+                    if problem:
+                        return self._git_text(403, problem)
                     with hosted.lock(owner, name):               # the first push makes the repository
                         if not hosted.exists(owner, name):
                             api.new_hosted(owner, name)
@@ -448,6 +462,9 @@ def make_handler(api: Api, bound_host: str):
                 if service == "git-upload-pack":
                     result = hosting.upload_pack(repo, body)
                 else:
+                    problem = api.limit_problem(owner, incoming=len(body))
+                    if problem:
+                        return self._git_text(413, problem)
                     who = self.address_string()
                     with hosted.lock(owner, name):
                         result, accepted = hosting.receive_pack(repo, body, who)
@@ -631,10 +648,21 @@ def make_handler(api: Api, bound_host: str):
             if path in ("/api/signup", "/api/login"):
                 if path == "/api/signup":
                     # Without an invite code, a shared address must not let a stranger make an account (or claim yours).
-                    if not api.settings.signup_code and not self._from_this_computer():
+                    if not (api.settings.signup_code or api.settings.open_signup or self._from_this_computer()):
                         return answer(403, {"error": "new accounts can only be made on the computer that runs this server, "
-                                                     "until an invite code is set (CODEHUNTER_SIGNUP_CODE)"})
-                    user = accounts.register(text("username"), text("password"), text("code"), self._caller())
+                                                     "until an invite code is set (CODEHUNTER_SIGNUP_CODE) "
+                                                     "or sign-up is opened (CODEHUNTER_SIGNUP=open)"})
+                    caller, stamp = self._caller(), None
+                    if api.settings.open_signup:
+                        stamp = api.signups.take(caller)
+                        if stamp is None:
+                            return answer(429, {"error": "too many new accounts from your network; try again in an hour"})
+                    try:
+                        user = accounts.register(text("username"), text("password"), text("code"), caller)
+                    except Exception:
+                        if stamp is not None:
+                            api.signups.give_back(caller, stamp)
+                        raise
                 else:
                     user = accounts.verify(text("username"), text("password"), self._caller())
                 session = accounts.start_session(user)
@@ -671,6 +699,9 @@ def make_handler(api: Api, bound_host: str):
                         return answer(400, {"error": "visibility is 'public' or 'private'"})
                     if api.hosted_repos.exists(owner, name):
                         return answer(400, {"error": f"you already have a repository called {name}"})
+                    problem = api.limit_problem(owner, new_repo=True)
+                    if problem:
+                        return answer(403, {"error": problem})
                     made = api.create_hosted(owner, name)
                     accounts.set_visibility(owner, name, visibility)
                 except GitError as exc:

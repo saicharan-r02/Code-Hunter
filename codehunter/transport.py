@@ -97,9 +97,9 @@ def open_url(url: str, data: bytes | None = None, headers: dict | None = None,
             how = f"; sign in with: hunt login {signin.origin_of(url)}" if hunt else \
                   "; put credentials in the URL (https://user:token@host/path) or set CODEHUNTER_TOKEN"
             raise AuthRequired(f"authentication required for '{shown}' [HTTP 401]{how}") from None
-        if e.code == 403 and hunt:                              # our own server says why
+        if e.code in (403, 413) and hunt:                       # our own server says why
             why = e.read(500).decode("utf-8", "replace").strip()
-            raise GitError(f"{why} [HTTP 403]") from None
+            raise GitError(f"{why} [HTTP {e.code}]") from None
         if e.code in (403, 404):
             raise GitError(f"repository '{shown}' not found (or access denied) "
                            f"[HTTP {e.code}]") from None

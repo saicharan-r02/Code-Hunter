@@ -12,6 +12,7 @@ x-hunter: &hunter
     CODEHUNTER_ACCOUNTS: "1"
     # Trust forwarded addresses only because the tunnel is the configured proxy.
     CODEHUNTER_TRUST_PROXY: "1"
+    CODEHUNTER_SIGNUP: ${CODEHUNTER_SIGNUP:-}
     CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:-}
     CODEHUNTER_LOCAL_ONLY: "1"
     CODEHUNTER_WEBHOOK_SECRET: ${CODEHUNTER_WEBHOOK_SECRET:-}

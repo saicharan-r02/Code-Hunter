@@ -7,6 +7,7 @@ services:
     command: ["serve", "--host", "0.0.0.0", "--port", "8765"]
     environment:
       CODEHUNTER_ACCOUNTS: "1"
+      CODEHUNTER_SIGNUP: ${CODEHUNTER_SIGNUP:-}
       CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:-}
       CODEHUNTER_LOCAL_ONLY: "1"
       CODEHUNTER_LLM: offline

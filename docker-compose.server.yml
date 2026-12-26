@@ -11,8 +11,10 @@ x-hunter: &hunter
     CODEHUNTER_EMBEDDINGS: hash
     CODEHUNTER_ACCOUNTS: "1"
     CODEHUNTER_TRUST_PROXY: "1"          # Caddy, in front, says who the visitor is
-    # Require an invite code so only invited users can sign up.
-    CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:?write a long invite code after CODEHUNTER_SIGNUP_CODE= in .env}
+    # Who can sign up: with CODEHUNTER_SIGNUP=open anyone can; otherwise only people who know the invite code.
+    CODEHUNTER_SIGNUP: ${CODEHUNTER_SIGNUP:-}
+    CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:-}
+    CODEHUNTER_MAX_PUSH_MB: ${CODEHUNTER_MAX_PUSH_MB:-50}
   volumes:
     - ./repos:/repos
     - hunterdata:/data
