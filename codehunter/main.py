@@ -7,7 +7,7 @@ if sys.version_info < (3, 11):
              "Download a current one from https://www.python.org/downloads/" % sys.version_info[:2])
 
 if __package__ in (None, ""):
-    # Running this file directly would let codehunter modules shadow the standard library.
+    # Keep package files from shadowing standard-library imports when run as a script.
     import os
     _here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:] = [os.path.dirname(_here)] + [p for p in sys.path if os.path.abspath(p or ".") != _here]
@@ -21,7 +21,6 @@ from .errors import GitError
 from .repo import set_action
 
 
-# Keep help groups in the order users encounter commands.
 HELP_GROUPS = [
     ("Everyday Git", "init clone adopt add commit status log show diff branch switch checkout restore reset rm mv merge "
                      "rebase cherry-pick revert stash tag describe blame grep bisect clean shortlog reflog archive config"),
@@ -52,9 +51,9 @@ class _CommandParser(argparse.ArgumentParser):
     def parse_known_args(self, args=None, namespace=None):
         takes_the_rest = any(a.nargs in (argparse.REMAINDER, argparse.PARSER) for a in self._get_positional_actions())
         if self._reading or takes_the_rest or args is None or "--" in args:
-            # Preserve raw arguments for commands that consume the remainder.
+            # Preserve commands and paths consumed as-is.
             return super().parse_known_args(args, namespace)
-        self._reading = True                                # Python 3.11 calls this parser recursively.
+        self._reading = True                                # on 3.11 the intermixed reader calls this method again
         try:
             return self.parse_known_intermixed_args(args, namespace)
         finally:
@@ -73,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def add(name: str, func, help: str) -> argparse.ArgumentParser:
         helps[name] = help
-        sp = sub.add_parser(name, description=help)
+        sp = sub.add_parser(name, description=help)       # no help= here: the grouped list at the bottom names it
         sp.set_defaults(func=func)
         return sp
 
@@ -482,13 +481,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--offline", action="store_true", help="skip stage 7 (clone needs the internet)")
     sp.add_argument("--no-git", action="store_true", help="do not use real git as a second opinion")
     sp.add_argument("--keep", action="store_true", help="keep the temporary folder and print where it is")
-    reviewcmds.register(add)
-    signin.register(add)
+    reviewcmds.register(add)                                     # scan, review, findings, serve ...: same table, same parser
+    signin.register(add)                                         # login, logout: for a hunt server with accounts
     p.epilog = _grouped_help(helps)
     return p
 
 
 def _expand_count_shorthand(argv: list[str]) -> list[str]:
+    """git lets you write `log -3` instead of `log -n 3`."""
     if "log" not in argv[:3]:
         return argv
     return [part for a in argv for part in (("-n", a[1:]) if a[1:].isdigit() and a[0] == "-" else (a,))]
@@ -510,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         print(f"fatal: {e}", file=sys.stderr)
         return 128
-    except BrokenPipeError:
+    except BrokenPipeError:        # e.g. `hunt log | head`
         try:
             sys.stdout.close()
         except Exception:

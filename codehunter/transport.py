@@ -18,7 +18,7 @@ ZERO_SHA = "0" * 40
 
 
 class AuthRequired(GitError):
-    """The server requires authentication."""
+    """The remote requires authentication."""
 
 
 def pkt_line(payload: str | bytes) -> bytes:
@@ -45,6 +45,7 @@ def pkt_lines(data: bytes) -> Iterator[bytes | None]:
 
 
 def split_credentials(url: str) -> tuple[str, str | None]:
+    """Strip URL credentials and return an HTTP Basic header."""
     parts = urllib.parse.urlsplit(url)
     if parts.username is not None:
         user = urllib.parse.unquote(parts.username)
@@ -67,11 +68,12 @@ def split_credentials(url: str) -> tuple[str, str | None]:
 
 
 class _KeepAuthOnSameHost(urllib.request.HTTPRedirectHandler):
+    """Drop credentials when a redirect changes hosts."""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is not None and (urllib.parse.urlsplit(newurl).netloc
                                 != urllib.parse.urlsplit(req.full_url).netloc):
-            # Do not send credentials to a different host.
             new.headers.pop("Authorization", None)
             new.unredirected_hdrs.pop("Authorization", None)
         return new
@@ -95,7 +97,7 @@ def open_url(url: str, data: bytes | None = None, headers: dict | None = None,
             how = f"; sign in with: hunt login {signin.origin_of(url)}" if hunt else \
                   "; put credentials in the URL (https://user:token@host/path) or set CODEHUNTER_TOKEN"
             raise AuthRequired(f"authentication required for '{shown}' [HTTP 401]{how}") from None
-        if e.code == 403 and hunt:
+        if e.code == 403 and hunt:                              # our own server says why
             why = e.read(500).decode("utf-8", "replace").strip()
             raise GitError(f"{why} [HTTP 403]") from None
         if e.code in (403, 404):
@@ -109,9 +111,9 @@ def open_url(url: str, data: bytes | None = None, headers: dict | None = None,
 @dataclass
 class RemoteInfo:
     base_url: str
-    refs: list[tuple[str, str]] = field(default_factory=list)
+    refs: list[tuple[str, str]] = field(default_factory=list)   # (name, sha), incl. HEAD
     caps: dict[str, str] = field(default_factory=dict)
-    symrefs: dict[str, str] = field(default_factory=dict)
+    symrefs: dict[str, str] = field(default_factory=dict)       # e.g. HEAD -> refs/heads/main
     auth: str | None = None
 
     @property
@@ -119,7 +121,7 @@ class RemoteInfo:
         target = self.symrefs.get("HEAD")
         if target and target.startswith("refs/heads/"):
             return target[len("refs/heads/"):]
-        head = dict(self.refs).get("HEAD")          # Older servers may omit the default-branch symref.
+        head = dict(self.refs).get("HEAD")          # older servers: guess from the sha
         branches = [n[len("refs/heads/"):] for n, s in self.refs
                     if n.startswith("refs/heads/") and s == head]
         for preferred in ("main", "master"):
@@ -132,7 +134,7 @@ def discover(url: str, service: str = "git-upload-pack") -> RemoteInfo:
     try:
         return _discover(url, service)
     except AuthRequired:
-        if not signin.offer(url):
+        if not signin.offer(url):               # a hunt server, and someone to ask: sign in and try once more
             raise
         return _discover(url, service)
 
@@ -144,7 +146,7 @@ def _discover(url: str, service: str) -> RemoteInfo:
     with open_url(f"{url}/info/refs?service={service}", auth=auth) as resp:
         ctype = resp.headers.get("Content-Type", "")
         body = resp.read()
-        final_url = resp.geturl()
+        final_url = resp.geturl()      # follow redirects (e.g. github.com/x/y -> .../y.git)
     if f"x-{service}-advertisement" not in ctype:
         raise GitError("remote does not support the smart HTTP protocol "
                        "(dumb HTTP servers are not supported)")
@@ -154,7 +156,7 @@ def _discover(url: str, service: str) -> RemoteInfo:
         if pkt is None or pkt.startswith((b"#", b"version ")):
             continue
         line = pkt.rstrip(b"\n")
-        if b"\0" in line:                                  # Git attaches capabilities to the first ref.
+        if b"\0" in line:                                  # capabilities ride on the first ref
             line, _, caps = line.partition(b"\0")
             for cap in caps.decode().split():
                 key, _, value = cap.partition("=")
@@ -164,7 +166,7 @@ def _discover(url: str, service: str) -> RemoteInfo:
                 else:
                     info.caps[key] = value
         sha, _, name = line.decode().partition(" ")
-        if name == "capabilities^{}" or name.endswith("^{}"):
+        if name == "capabilities^{}" or name.endswith("^{}"):   # empty repo / peeled tag
             continue
         info.refs.append((name, sha))
     explain(f"GET {info.base_url}/info/refs?service={service} -> {len(info.refs)} refs, "
@@ -184,6 +186,7 @@ def demux_sideband(response: bytes) -> bytes:
             raise GitError("remote error: " + pkt[1:].decode("utf-8", "replace").strip())
         elif channel == 2:
             explain("remote: " + pkt[1:].decode("utf-8", "replace").strip())
+        # anything else is an ACK/NAK line sent before the multiplexed data begins
     return bytes(data)
 
 

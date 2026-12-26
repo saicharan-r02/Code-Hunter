@@ -10,7 +10,6 @@ export const KINDS = {
   similar: { one: "similar pair", many: "similar pairs", shape: "triangle" },
 };
 
-// Use shapes as well as colors so findings do not rely on color alone.
 export function Mark({ kind }) {
   const shape = (KINDS[kind] || {}).shape || "circle";
   return (
@@ -178,6 +177,7 @@ function Suggestion({ s }) {
   );
 }
 
+// Connect corresponding lines in the duplicate blocks to the extracted helper.
 function Merge({ n }) {
   const xs = Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * 100);
   return (

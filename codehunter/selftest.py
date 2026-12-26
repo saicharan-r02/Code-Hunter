@@ -53,9 +53,8 @@ EXPECTED_KINDS = ("unused-import", "unused-variable", "dead-function")
 class Failure(AssertionError):
     """A selftest check failed."""
 
-
 class Skip(Exception):
-    """An optional selftest component is unavailable."""
+    """An optional selftest check is unavailable."""
 
 
 def hosting_names(hosted_dir: str) -> list:
@@ -98,13 +97,14 @@ class Runner:
 
 
 class Lab:
+
     def __init__(self, keep: bool = False) -> None:
         self.keep = keep
         self.root = tempfile.mkdtemp(prefix="codehunter-selftest-")
         self.repo = os.path.join(self.root, "project")
         os.makedirs(self.repo)
         home = os.path.join(self.root, "home")
-        # Share review memory between subprocess commands and in-process checks.
+        # Isolate this selftest from the user's configured database and memory.
         self.env = {**os.environ, "PYTHONIOENCODING": "utf-8", "CODEHUNTER_HOME": home, "CODEHUNTER_DATABASE_URL": "",
                     "CODEHUNTER_NO_REVIEW": ""}
         self.offline = Settings(home=home, database_url="", llm="offline", embeddings="hash",
@@ -150,7 +150,7 @@ class Lab:
             from . import pipeline
             pipeline.shutdown_pool()
             pipeline.forget_runtimes()
-            gc.collect()                                              # Release database files before Windows removes them.
+            gc.collect()                                              # let go of the database files before deleting them (Windows)
         except Exception:
             pass
         if self.keep:
@@ -184,7 +184,7 @@ class Lab:
         if not git:
             raise Skip("real git is not installed, so there is nothing to compare with (optional)")
         from .repo import repo_dirname
-        own = f"--git-dir={os.path.join(self.repo, repo_dirname())}"
+        own = f"--git-dir={os.path.join(self.repo, repo_dirname())}"      # the repository is hunt's own folder: point git at it
         fsck = subprocess.run([git, own, "fsck", "--strict"], cwd=self.repo, capture_output=True, text=True)
         expect(fsck.returncode == 0, "real `git fsck` rejects the repository codehunter wrote: " + (fsck.stderr or fsck.stdout).strip()[:300])
         theirs = subprocess.run([git, own, "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
@@ -240,7 +240,7 @@ class Lab:
         expect(dups and dups[0].get("suggestion"), "the duplicate came with no suggested helper function")
         helper = dups[0]["suggestion"]
         expect(helper.get("verified"), "the suggested helper was not verified")
-        compile(helper["code"], "<helper>", "exec")
+        compile(helper["code"], "<helper>", "exec")                      # a helper that does not even compile would be useless
         shown = totals["confirmed"] + totals["unverified"]
         return f"3 files reviewed in {time.time() - started:.1f}s: {shown} findings; helper `{helper['name']}` compiles"
 
@@ -403,7 +403,7 @@ class Lab:
     def redis_and_workers(self, real: Settings) -> str:
         from . import pipeline
         self.need_ai()
-        # An explicitly configured Redis URL makes an unavailable queue a failure, not a skip.
+        # A Redis address that was set on purpose (docker compose does) makes a missing queue a failure, not a skip.
         missing = Failure if os.environ.get("CODEHUNTER_REDIS_URL", "").strip() else Skip
         if not pipeline.broker_up(real.redis_url):
             raise missing(f"Redis is not running at {real.redis_url}, so reviews run in threads. To test the queue: start Redis, then `hunt worker`\n"
@@ -430,6 +430,7 @@ class Lab:
                 shutil.rmtree(shared_copy, ignore_errors=True)
 
     def copy_for_workers(self) -> str:
+        """Copy the project into the folder shared with worker containers."""
         shared = os.environ.get("CODEHUNTER_SHARED_DIR", "").strip()
         if not shared:
             return ""
@@ -438,7 +439,7 @@ class Lab:
         except OSError as exc:
             raise Failure(f"the workers can only see {shared}, and it cannot be written ({exc.strerror}).\n"
                           "On a Linux server run, next to the compose file:  sudo mkdir -p repos && sudo chown 1000 repos") from None
-        os.chmod(folder, 0o755)                                       # Allow workers running as another user to read it.
+        os.chmod(folder, 0o755)                                       # the worker may run as another user
         self.repo = shutil.copytree(self.repo, os.path.join(folder, "project"))
         return folder
 

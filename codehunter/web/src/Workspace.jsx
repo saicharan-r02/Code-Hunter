@@ -9,7 +9,6 @@ import { plural } from "./format.js";
 const windows = /Windows/i.test(navigator.userAgent);
 const MAX_BEADS = 120;
 
-// Refresh history when branch tips change.
 function useHistory(repo, branch, stamp) {
   const [state, setState] = useState({ key: "", commits: null, more: false });
   const key = `${repo.full_name} ${branch}`;
@@ -31,7 +30,7 @@ function useHistory(repo, branch, stamp) {
   return state.key === key ? state : { commits: null };
 }
 
-// Keep old content visible while the selected commit loads.
+// Keep the previous result visible while the next one loads.
 function useKept(url) {
   const [state, setState] = useState({});
   useEffect(() => {
@@ -205,7 +204,6 @@ export default function Workspace({ repo, route, folder, tokenRequired, mine, pu
   const [help, setHelp] = useState(false);
   const isFile = view === "blob";
 
-  // Keep the branch name in the URL so it follows new pushes.
   const refOf = useCallback((s) => (s === tip ? branch : s), [tip, branch]);
   const go = useCallback((nextView, s, path) => { window.location.hash = hrefFor(repo, nextView, refOf(s), path); }, [repo, refOf]);
   const pick = useCallback((s) => {

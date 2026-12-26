@@ -9,7 +9,7 @@ const STEPS = [
   { command: "hunt review", title: "Then the hunt starts", text: "Each changed file is checked, by rules first and then by a local model. Your code never leaves your computer." },
 ];
 
-// Coordinates are [x, y, z] at each step.
+// Positions are [x, y, z] at each step.
 const PIECES = [
   { id: "app", kind: "blob", name: "app.py", sha: "a0964ca", at: [[-190, 70, 30], [-200, -60, 70], [150, -60, 70], [-200, 30, 30]] },
   { id: "cart", kind: "blob", name: "cart.py", sha: "aa11c87", at: [[0, 70, 0], [0, -60, 40], [300, -60, 40], [0, 30, 30]] },
@@ -20,7 +20,7 @@ const PIECES = [
 ];
 const HIDDEN = { tree: [true, false, false, true], commit: [true, false, false, true], parent: [true, false, false, true] };
 const LINKS = [["commit", "tree"], ["commit", "parent"], ["tree", "app"], ["tree", "cart"], ["tree", "util"]];
-// Camera target [x, yaw] at each step.
+// Camera targets by step: [center x, turn].
 const CAMERA = [[0, -0.34], [-20, 0.3], [190, -0.22], [0, 0.0]];
 
 export default function Story() {

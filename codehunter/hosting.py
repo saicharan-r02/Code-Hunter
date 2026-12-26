@@ -24,7 +24,7 @@ RESERVED = {"api", "webhook", "assets", "static", "con", "prn", "aux", "nul",
             *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 MAX_PUSH_BYTES = int(os.environ.get("CODEHUNTER_MAX_PUSH_MB", "200") or 200) * 1024 * 1024
-PUSHES: deque = deque(maxlen=50)
+PUSHES: deque = deque(maxlen=50)            # the newest pushes, for the dashboard
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -48,6 +48,7 @@ def default_hosted_dir() -> str:
 
 
 class HostedRepos:
+
     def __init__(self, root: str | None = None):
         self.root = os.path.abspath(root or default_hosted_dir())
 
@@ -88,7 +89,7 @@ class HostedRepos:
         folder = self.path(owner, name)
         if not self.exists(owner, name):
             raise GitError(f"repository '{owner}/{clean_repo_name(name)}' not found")
-        # Windows cannot delete read-only Git objects.
+        # objects are stored read-only, and Windows refuses to delete a read-only file: make them writable first
         for base, _, files in os.walk(folder):
             for file in files:
                 full = os.path.join(base, file)
@@ -157,11 +158,11 @@ def read_request_body(rfile, headers, limit: int = MAX_PUSH_BYTES) -> bytes:
             if len(out) + size > limit:
                 raise GitError("request too large")
             if size == 0:
-                while rfile.readline(1024).strip():
+                while rfile.readline(1024).strip():          # trailers, up to the blank line
                     pass
                 break
             out += rfile.read(size)
-            rfile.readline(8)
+            rfile.readline(8)                                # the CRLF after each chunk
         body = bytes(out)
     else:
         try:
@@ -258,7 +259,7 @@ def upload_pack(repo: Repository, body: bytes) -> bytes:
     common = [h for h in haves if repo.objects.exists(h)]
     answer = pkt_line(f"ACK {common[0]}\n") if common else pkt_line("NAK\n")
     if not done:
-        return answer
+        return answer                                       # a round of "what do we have in common?"
     try:
         shas = objects_to_send(repo, wants, common)
         pack = write_pack([repo.objects.read(s) for s in shas])
@@ -349,7 +350,7 @@ def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, l
 
     allow_force = os.environ.get("CODEHUNTER_HOST_ALLOW_FORCE", "").lower() in ("1", "true", "yes")
     head_target = repo.head_ref()
-    # A push only needs to transfer objects this repository does not already hold.
+    # Everything the repository already holds is "known": a push only has to bring what is new.
     known: set[str] = set()
     for tip in repo.list_refs("refs/").values():
         try:
@@ -374,7 +375,7 @@ def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, l
         if (current or ZERO_SHA) != old:
             refuse("stale info: the branch moved, fetch first")
             continue
-        if new == ZERO_SHA:
+        if new == ZERO_SHA:                                            # delete
             if not current:
                 refuse("does not exist")
             elif ref == head_target:
@@ -408,7 +409,7 @@ def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, l
         was_empty = not repo.list_refs("refs/heads/")
         repo.update_ref(ref, new, f"push{(' by ' + who) if who else ''}")
         if was_empty and ref.startswith("refs/heads/") and not repo.read_ref("HEAD"):
-            repo.write_symbolic_ref("HEAD", ref)
+            repo.write_symbolic_ref("HEAD", ref)                       # the first branch becomes the default
         lines.append(f"ok {ref}")
         accepted.append({"ref": ref, "old": old, "new": new})
 

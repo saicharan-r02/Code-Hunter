@@ -31,7 +31,7 @@ class Healthy(GitTestCase):
     def test_the_command_passes_end_to_end(self):
         proc = self.pg("selftest", "--quick", cwd=self.tmp, check=False)
         out = proc.stdout.decode(errors="replace") if isinstance(proc.stdout, bytes) else proc.stdout
-        self.assertEqual(proc.returncode, 0, out + proc.stderr.decode(errors="replace"))
+        self.assertEqual(proc.returncode, 0, out + proc.stderr.decode(errors="replace"))      # the failing line is in `out`
         self.assertIn("0 failed", out)
         for label in ("the 7 stages", "init, add, commit, log", "commit and status", "scan", "review + helper function", "log and show",
                       "nothing changed", "one file changed", "fixing a finding", "auto on / off", "dashboard + webhook", "your own server"):
@@ -57,6 +57,7 @@ class Healthy(GitTestCase):
 
 @unittest.skipIf(os.name == "nt", "needs symbolic links")
 class BehindASymlink(GitTestCase):
+    """macOS temporary paths may resolve through symlinks, so both processes must normalize them."""
 
     def make_link(self):
         real = os.path.join(self.tmp, "real-tmp")
@@ -91,7 +92,7 @@ class Broken(GitTestCase):
         self.assertEqual(code, 1)
         self.assertRegex(line_for(out, "nothing changed"), r"✗|FAIL")
         self.assertRegex(line_for(out, "one file changed"), r"✗|FAIL")
-        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")
+        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")                 # the checks that were fine still pass
         self.assertIn("Copy everything above", out)
 
     def test_missing_ai_packages_are_named_with_the_fix_and_dependent_steps_skip(self):
@@ -106,8 +107,8 @@ class Broken(GitTestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing: langgraph, langchain-core", out)
         self.assertIn("python -m pip install", out)
-        self.assertRegex(line_for(out, "review + helper function"), r"^\s+-\s")
-        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")
+        self.assertRegex(line_for(out, "review + helper function"), r"^\s+-\s")      # skipped, not a second confusing failure
+        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")                      # scan needs no packages
 
     def test_a_broken_analyser_is_caught_by_the_scan_check(self):
         with mock.patch.object(selftest.Lab, "codehunter", autospec=True, side_effect=lambda lab, *a, **k: (
@@ -142,6 +143,7 @@ real_codehunter = selftest.Lab.codehunter
 
 
 class SharedWithWorkers(GitTestCase):
+    """Check that worker containers can access the shared project directory."""
 
     def lab(self):
         lab = selftest.Lab()

@@ -91,7 +91,6 @@ def _call(origin: str, path: str, body: dict | None = None, token: str = "") -> 
 
 
 def has_accounts(origin: str) -> bool:
-    # Probe server capabilities without sending credentials.
     try:
         return _call(origin, "/api/config").get("accounts") is True
     except GitError:
@@ -152,7 +151,7 @@ def cmd_logout(args) -> int:
     saved = lookup(origin)
     if saved:
         try:
-            _call(origin, "/api/logout", {}, token=saved[1])    # Revoke the token on the server.
+            _call(origin, "/api/logout", {}, token=saved[1])    # the server forgets the token too
         except GitError as exc:
             print(f"warning: the server could not be told ({exc}); sign this computer out on its Settings page", file=sys.stderr)
     print(f"Signed out of {origin}." if remove(origin) else f"You were not signed in to {origin}.")

@@ -21,16 +21,16 @@ TOKEN = "t0ken-for-tests"
 
 class HostFixture(GitTestCase):
     token = ""
-    extra: dict = {}                                        # Settings overrides for account tests.
+    extra: dict = {}                                        # more settings, for the tests of accounts
 
     def setUp(self):
         super().setUp()
         saved = os.environ.get("CODEHUNTER_REPO_DIR")
-        os.environ["CODEHUNTER_REPO_DIR"] = ".hunt"                # Use the server's normal repository location.
+        os.environ["CODEHUNTER_REPO_DIR"] = ".hunt"                # the server runs in this process: use the real default
         self.addCleanup(lambda: os.environ.__setitem__("CODEHUNTER_REPO_DIR", saved) if saved else os.environ.pop("CODEHUNTER_REPO_DIR", None))
         self.env["CODEHUNTER_REPO_DIR"] = ".hunt"
         self.hosted_dir = os.path.join(self.tmp, "hosted")
-        self.env["CODEHUNTER_HOSTED_DIR"] = self.hosted_dir          # Share hosted repositories with child processes.
+        self.env["CODEHUNTER_HOSTED_DIR"] = self.hosted_dir          # `hunt host ...` in a child process uses the same folder
         self.settings = Settings(home=os.path.join(self.tmp, "ch"), hosted_dir=self.hosted_dir,
                                  database_url="sqlite:///" + os.path.join(self.tmp, "h.db").replace(os.sep, "/"),
                                  llm="offline", embeddings="hash", api_token=self.token, redis_url="redis://127.0.0.1:9/0",

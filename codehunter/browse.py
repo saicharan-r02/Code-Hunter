@@ -12,20 +12,20 @@ from .hosting import SHA_RE
 from .objects import parse_tag
 from .repo import Repository
 
-MAX_VIEW_BYTES = 400_000            # Larger files are truncated in the browser.
+MAX_VIEW_BYTES = 400_000            # a bigger file is cut off on the page
 MAX_README_BYTES = 100_000
-MAX_DIFF_BYTES = 250_000            # Larger files appear in commit summaries without diff lines.
+MAX_DIFF_BYTES = 250_000            # a bigger file is listed in a commit without its lines
 MAX_DIFF_FILES = 100
-MAX_CHECK_FILES = 1500              # Larger projects are browsed without code checks.
+MAX_CHECK_FILES = 1500              # a bigger project is browsed without code checks
 MAX_CHECK_BYTES = 8_000_000
-MAX_LAST_WALK = 300                 # Limit the history walk for folder listings.
+MAX_LAST_WALK = 300                 # how far back to look for "last changed by" in a folder listing
 PAGE_SIZE = 30
 MAX_MAP_FILES = 1500
-MAX_MAP_MARKS = 40                  # Findings shown per file in the map.
+MAX_MAP_MARKS = 40               # findings per file that the map places on their lines                # the 3D map draws at most this many files
 
-_checks: OrderedDict = OrderedDict()
+_checks: OrderedDict = OrderedDict()        # (repository folder, tree) -> findings
 _checks_lock = threading.Lock()
-_lines: OrderedDict = OrderedDict()
+_lines: OrderedDict = OrderedDict()         # file content id -> number of lines (a content never changes)
 
 
 def resolve(repo: Repository, ref: str) -> tuple[str, str]:

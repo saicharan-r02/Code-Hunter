@@ -62,8 +62,8 @@ class Synthesis(unittest.TestCase):
 
     def test_block_starting_mid_statement_is_grown_to_whole_statements(self):
         tree = ast.parse(A)
-        lo, hi, stmts, scope = expand_to_statements(tree, 4, 5)
-        self.assertEqual((lo, hi), (4, 6))
+        lo, hi, stmts, scope = expand_to_statements(tree, 4, 5)           # the loop header and the `if` line only
+        self.assertEqual((lo, hi), (4, 6))                                # ... so the whole loop is taken
         self.assertEqual(scope.name, "report_a")
         self.assertEqual(expand_to_statements(tree, 5, 5)[:2], (5, 6))    # a lone `if` line grows to the whole `if`
 
@@ -129,7 +129,7 @@ class Synthesis(unittest.TestCase):
     def test_names_from_the_enclosing_function_are_passed_but_module_level_names_are_not(self):
         a = ("LIMIT = 10\n\ndef f(xs, scale):\n    out = []\n    for x in xs:\n        if x > LIMIT:\n            out.append(x * scale)\n    return out\n")
         b = a.replace("def f", "def g").replace("append(x * scale)", "append(x * scale + 1)")
-        # Keep this case focused on literal differences.
+        # the copies differ in structure here (extra `+ 1`), so make them differ only in a literal instead
         b = a.replace("def f", "def g").replace("x > LIMIT", "x > LIMIT + 0").replace(" + 0", "")
         got = synthesize_helper([Occurrence("a.py", a, 4, 7), Occurrence("b.py", b, 4, 7)])
         self.assertIsNotNone(got)
@@ -138,7 +138,7 @@ class Synthesis(unittest.TestCase):
 
     def test_read_before_write_variable_is_passed_in_and_given_back(self):
         a = "def f(xs):\n    total = 100\n    count = 0\n    for x in xs:\n        count += 1\n        count += x * 2\n    return total + count\n"
-        # count is local; total is read after the extracted block.
+        # `count` is created in the block, so it is local; `total` is only read afterwards
         b = a.replace("def f", "def g").replace("* 2", "* 4")
         got = synthesize_helper([Occurrence("a.py", a, 4, 6), Occurrence("b.py", b, 4, 6)])
         self.assertIsNotNone(got)
@@ -182,7 +182,7 @@ class Synthesis(unittest.TestCase):
         self.assertIsNone(synthesize_helper([Occurrence("a.py", fa, 1, 5), Occurrence("b.py", fb, 1, 5)]))
 
     def test_copies_that_read_different_things_are_not_equivalent_and_are_refused(self):
-        # The second copy reads an accumulator it never initializes.
+        # same tokens, but the second copy never initialises the accumulator it adds to (it expects one from outside)
         a = "def f(xs):\n    acc = 0\n    for x in xs:\n        acc += x * 2\n    return acc\n"
         b = "def g(xs):\n    acc = 0\n    for x in xs:\n        tot += x * 2\n    return acc\n"
         self.assertIsNone(synthesize_helper([Occurrence("a.py", a, 2, 4), Occurrence("b.py", b, 2, 4)]))

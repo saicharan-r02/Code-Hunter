@@ -214,7 +214,7 @@ class PermissionTests(Served):
         self.assertEqual(self.request("GET", refs)[0], 401)
         basic = "Basic " + base64.b64encode(f"meera:{tokens['meera']}".encode()).decode()
         self.assertEqual(self.request("GET", refs, headers={"Authorization": basic})[0], 404)
-        self.assertEqual(self.request("GET", "/Isai/nothing/info/refs?service=git-upload-pack")[0], 401)   # Conceal whether the repository exists.
+        self.assertEqual(self.request("GET", "/Isai/nothing/info/refs?service=git-upload-pack")[0], 401)   # same answer
         # pushing into someone else's name, existing or not
         self.env["CODEHUNTER_TOKEN"] = tokens["meera"]
         for repo in ("demo", "new-one"):

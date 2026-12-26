@@ -1,3 +1,5 @@
+# PostgreSQL and Redis are reachable only by the other containers: no port of theirs is open to the outside.
+
 x-hunter: &hunter
   build: .
   image: codehunter:3.0
@@ -8,8 +10,8 @@ x-hunter: &hunter
     CODEHUNTER_LLM: offline
     CODEHUNTER_EMBEDDINGS: hash
     CODEHUNTER_ACCOUNTS: "1"
-    CODEHUNTER_TRUST_PROXY: "1"          # Trust the visitor address forwarded by Caddy.
-    # Require an invite code so account creation stays controlled on a public server.
+    CODEHUNTER_TRUST_PROXY: "1"          # Caddy, in front, says who the visitor is
+    # Require an invite code so only invited users can sign up.
     CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:?write a long invite code after CODEHUNTER_SIGNUP_CODE= in .env}
   volumes:
     - ./repos:/repos

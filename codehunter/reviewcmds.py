@@ -103,7 +103,7 @@ def _read_files(path: str, rev: str, worktree: bool) -> tuple[dict[str, bytes], 
             flat = repo.flatten_tree(commit.tree)
             return {p: repo.objects.read(sha)[1] for p, (mode, sha) in flat.items() if indexer.eligible(p, mode)}, f"commit {rev}"
         except Exception:
-            pass                                                     # Empty repositories have no commit to scan.
+            pass                                                     # no commits yet: look at the files on disk
     files = {}
     for here, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in indexer.SKIP_DIRS and not d.startswith(".")]
@@ -167,7 +167,7 @@ def cmd_review(args) -> int:
             print(f"review started in the background (process {pid}); progress is written to {log}")
         return 0
     same = None
-    if not args.force:
+    if not args.force:                                    # the same commit, nothing new: show that review, add no new run
         pipeline.require_agent_packages()
         repo, repo_id = _repo_and_id()
         same = pipeline.already_reviewed(pipeline.get_runtime(settings).store, repo.work_tree, repo_id, args.rev)
@@ -188,7 +188,7 @@ def cmd_review(args) -> int:
         if not args.quiet and not args.json:
             print(f"\r  reviewed {done}/{total}", end="", flush=True)
     showing = not args.quiet and not args.json
-    row = pipeline.wait_for_run(info["run"], settings, progress=None if same else progress)
+    row = pipeline.wait_for_run(info["run"], settings, progress=None if same else progress)   # a saved review: nothing is running
     if showing and not same:
         print()
     rt = pipeline.get_runtime(settings)
@@ -285,7 +285,6 @@ def cmd_watch(args) -> int:
 
 
 def cmd_forget(args) -> int:
-    # Forget dashboard data without touching project files.
     from . import indexer, pipeline
     from .repo import Repository
     store = pipeline.get_runtime().store

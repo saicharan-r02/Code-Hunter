@@ -4,7 +4,7 @@ import { ease } from "./project3d.js";
 import { prefersReducedMotion } from "./hooks.js";
 
 const PY = languageOf("x.py");
-// [source line, optional finding]
+// [code, what the lens shows on this line]
 const LINES = [
   ["import json", { kind: "unused-import", note: "imported, never used" }],
   ["from shop.data import prices"],

@@ -24,13 +24,13 @@ def make_chat_model(settings: Settings | None = None):
     if s.llm == "offline":
         return None
     if s.llm == "auto" and not host_exists(s.ollama_url):
-        return None
+        return None                                               # no model server at all
     ensure_local_url(s.ollama_url, s.allow_remote)
     if s.llm == "auto":
         models = ollama_models(s.ollama_url)
         if models is None or not has_model(models, s.chat_model):
             return None
-    from langchain_ollama import ChatOllama
+    from langchain_ollama import ChatOllama                       # an optional extra: pip install -e '.[ai]'
     return ChatOllama(model=s.chat_model, base_url=s.ollama_url, temperature=0, format="json", num_ctx=8192,
                       client_kwargs={"timeout": 180})
 
@@ -63,8 +63,7 @@ def ask_json(llm, system: str, user: str) -> tuple[dict | None, str]:
     from langchain_core.messages import HumanMessage, SystemMessage
     try:
         reply = llm.invoke([SystemMessage(content=system), HumanMessage(content=user)])
-    except Exception as exc:
-        # A model outage must not stop the review.
+    except Exception as exc:                                       # a model that is down must not break the review
         return None, f"{type(exc).__name__}: {exc}"[:300]
     content = reply.content if hasattr(reply, "content") else reply
     if isinstance(content, list):

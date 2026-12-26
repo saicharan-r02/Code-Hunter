@@ -82,6 +82,7 @@ def _module_level_names(tree: ast.Module) -> set[str]:
 
 
 class _Flow(ast.NodeVisitor):
+
     def __init__(self):
         self.defined: set[str] = set()
         self.free: set[str] = set()
@@ -183,7 +184,6 @@ def _free_reads(stmts: list[ast.stmt]) -> set[str]:
 
 
 def _unsafe(stmts: list[ast.stmt]) -> bool:
-    # Reject constructs whose scope or control flow would change after extraction.
     def walk(node, in_loop):
         if isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await)):
             return True
@@ -209,7 +209,7 @@ def _tokens(text: str) -> list[tokenize.TokenInfo] | None:
         raw = [t for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type not in _SKIP]
     except (tokenize.TokenError, IndentationError, SyntaxError):
         return None
-    # Reassemble tokenized f-strings consistently across Python versions.
+    # Python 3.12+ cuts an f-string into pieces; put each one back together, so every version sees one string
     lines = text.split("\n")
     out, depth, opened = [], 0, None
     for t in raw:
@@ -289,6 +289,7 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
     if any(len(b["toks"]) != n for b in blocks) or any(_unsafe(b["stmts"]) for b in blocks):
         return None
 
+    # a block that is one whole top-level function in every copy is merged into one shared function
     whole_fn = all(len(b["stmts"]) == 1 and isinstance(b["stmts"][0], ast.FunctionDef) and b["stmts"][0] in b["tree"].body for b in blocks)
 
     slots: dict[tuple, list[int]] = {}
@@ -329,7 +330,7 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
         kind = first["toks"][positions[0]].type
         if kind == tokenize.NAME:
             if strings[0] in bound and strings[0] not in free:
-                continue
+                continue                                      # a local variable renamed consistently: internal to the block
             params.append({"name": strings[0], "args": list(strings), "pos": positions[0]})
             continue
         i = positions[0]
@@ -343,7 +344,7 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
         params.append({"name": name, "args": list(strings), "pos": positions[0]})
         for pos in positions:
             replace_by[pos] = name
-    # Keep formatted expressions inside the helper; evaluating them at the call site can change behavior.
+    # an f-string cannot simply be passed in: its {...} would be read at the call, before the helper has run
     renames = [{s[k]: s[0] for s, pos in slots.items() if first["toks"][pos[0]].type == tokenize.NAME} for k in range(len(blocks))]
     text_params: dict[tuple, str] = {}
     for i, strings in fstrings:
@@ -377,13 +378,12 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
             except (ValueError, SyntaxError):
                 return None
     if any(first["toks"][i].start[0] != first["toks"][i].end[0] for i in replace_by):
-        return None                                          # Multiline tokens cannot be replaced safely.
+        return None                                          # a text over several lines: leave it alone
 
-    for name in sorted(needed - {p["name"] for p in params}):
-        # Pass names read from the surrounding scope.
+    for name in sorted(needed - {p["name"] for p in params}):      # read by the block, spelled the same in every copy
         where = next((i for i, t in enumerate(first["toks"]) if t.string == name), n)
         params.append({"name": name, "args": [name] * len(blocks), "pos": where})
-    params.sort(key=lambda p: p["pos"])
+    params.sort(key=lambda p: p["pos"])                             # in the order the block first uses them
     seen_names = {p["name"] for p in params}
 
     first_free, first_bound = _free_reads(tree1.body), bound
@@ -459,7 +459,7 @@ def _merge_functions(blocks, params, replace_by, needed, taken) -> dict | None:
         return None
     first, toks = blocks[0], blocks[0]["toks"]
     depth, close = 0, None
-    for j in range(2, len(toks)):
+    for j in range(2, len(toks)):                            # the `)` that closes the parameter list
         if toks[j].type == tokenize.OP and toks[j].string in "([{":
             depth += 1
         elif toks[j].type == tokenize.OP and toks[j].string in ")]}":

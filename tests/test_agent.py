@@ -185,7 +185,7 @@ class Offline(AgentBase):
 class WithModel(AgentBase):
     def test_model_can_dismiss_a_false_alarm_and_its_reason_is_kept(self):
         def judge(user):
-            self.assertIn("unused_total", user)
+            self.assertIn("unused_total", user)                         # the code around the finding is in the prompt
             self.assertIn("File: report.py", user)
             ids = [int(line.split()[1].rstrip(":")) for line in user.splitlines() if line.startswith("id ")]
             names = {int(line.split()[1].rstrip(":")): line for line in user.splitlines() if line.startswith("id ")}
@@ -214,7 +214,7 @@ class WithModel(AgentBase):
         for f in by_kind["unused-import"] + by_kind["unused-variable"]:
             self.assertEqual(f["verdict"], "unverified")
             self.assertEqual(f["reason"], "the model doubts this, but the analyser is certain: looks fine")
-        self.assertEqual({f["verdict"] for f in by_kind["dead-function"]}, {"dismissed"})
+        self.assertEqual({f["verdict"] for f in by_kind["dead-function"]}, {"dismissed"})   # a guess about use stays the model's call
         self.assertGreaterEqual(got["counts"]["unverified"], 3)
 
     def test_model_can_decide_a_duplicate_is_not_worth_extracting(self):

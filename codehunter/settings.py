@@ -8,13 +8,14 @@ from urllib.parse import urlparse
 
 
 class RemoteModelRefused(Exception):
-    """The model server is not on a private or local network."""
+    """The model server is not on this machine or private network, so no code is sent to it."""
+
 
 def ensure_local_url(url: str, allow_remote: bool = False) -> str:
+    """Keep code local by refusing model servers on public addresses."""
     host = urlparse(url).hostname or ""
     if allow_remote:
         return url
-    # Model requests can include source code, so public servers require explicit opt-in.
     if host == "localhost":
         return url
     try:

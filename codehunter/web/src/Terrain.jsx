@@ -65,6 +65,7 @@ const Tile = memo(function Tile({ t, count, heat, reused, error, flagged, state,
   );
 });
 
+// During a review, each completed file lights one grid cell.
 export function ScanGrid({ total, done }) {
   const cols = Math.max(6, Math.min(34, Math.ceil(Math.sqrt(Math.max(1, total) * 2.4))));
   const rows = Math.ceil(Math.max(1, total) / cols);
@@ -123,7 +124,7 @@ export default function Terrain({ report, kinds, show, running, onFile, onDuplic
     const p = index.get(a), q = index.get(b);
     const x1 = p.x + p.w / 2, y1 = p.y + p.h / 2, x2 = q.x + q.w / 2, y2 = q.y + q.h / 2;
     const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    const pull = 0.55;                                      // Bend arcs toward the map center.
+    const pull = 0.55;                                      // bend arcs toward the map center
     return `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${(mx + (cx - mx) * pull).toFixed(1)} ${(my + (cy - my) * pull).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
   };
 

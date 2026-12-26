@@ -8,9 +8,9 @@ x-hunter: &hunter
     CODEHUNTER_OLLAMA_URL: http://ollama:11434
     CODEHUNTER_CHAT_MODEL: ${CODEHUNTER_CHAT_MODEL:-qwen2.5-coder:7b}
     CODEHUNTER_EMBED_MODEL: ${CODEHUNTER_EMBED_MODEL:-nomic-embed-text}
-    # Require an invite code before sharing the server publicly.
+    # Without an invite code, accounts can only be created on this computer.
     CODEHUNTER_ACCOUNTS: "1"
-    # Restrict direct access; the tunnel supplies the visitor address.
+    # Trust forwarded addresses only because the tunnel is the configured proxy.
     CODEHUNTER_TRUST_PROXY: "1"
     CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:-}
     CODEHUNTER_LOCAL_ONLY: "1"
@@ -21,7 +21,6 @@ x-hunter: &hunter
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
-
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -60,6 +59,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+
   models:
     image: ollama/ollama:latest
     restart: "no"
@@ -72,14 +72,14 @@ services:
   api:
     <<: *hunter
     command: ["serve", "--host", "0.0.0.0", "--port", "8765"]
-    # Keep the unauthenticated API bound to localhost.
+    # Published on this computer only. KEEP "127.0.0.1:": without it, others on your network reach it without HTTPS.
     ports:
       - "127.0.0.1:8765:8765"
 
   worker:
     <<: *hunter
     command: ["worker"]
-    # Workers have no web server, so check Celery instead.
+    # The image's own health check opens the web page, which a worker does not have. A worker is healthy when it answers.
     healthcheck:
       test: ["CMD", "python", "-c", "import sys; from codehunter.celery_app import app; sys.exit(0 if app.control.inspect(timeout=5).ping() else 1)"]
       interval: 30s
@@ -90,7 +90,7 @@ services:
       <<: *hunter-env
       CODEHUNTER_VISIBILITY_TIMEOUT: "900"
 
-  # Cloudflare quick-tunnel URLs change on restart and are not intended for production.
+  # Temporary Cloudflare URLs change on restart.
   tunnel:
     image: cloudflare/cloudflared:latest
     profiles: ["public"]

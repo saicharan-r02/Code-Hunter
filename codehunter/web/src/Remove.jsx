@@ -1,3 +1,4 @@
+// Confirm before deleting; neither action can be undone.
 import { useState } from "react";
 import { ApiError, post } from "./api.js";
 
@@ -35,6 +36,7 @@ export function DeleteRepo({ repo, onDeleted, onError }) {
   );
 }
 
+// This removes saved reviews, not project files.
 export function ForgetProject({ project, onDone, onError }) {
   const [open, setOpen] = useState(false);
   const action = useAction(async () => {

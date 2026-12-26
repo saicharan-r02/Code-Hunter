@@ -16,6 +16,7 @@ _KEYWORDS = {"def", "class", "return", "if", "else", "elif", "for", "while", "tr
 
 
 class HashingEmbedder:
+
     def __init__(self, dim: int = 256):
         self.dim = dim
         self.name = f"hash-{dim}"
@@ -36,14 +37,14 @@ class HashingEmbedder:
                 else:
                     shape.append("ID")
                     for word in _WORDS.findall(tok):
-                        feats["w:" + word.lower()] += 0.5
+                        feats["w:" + word.lower()] += 0.5          # what things are called
             elif tok[0].isdigit():
                 shape.append("NUM")
             elif tok[0] in "\"'`":
                 shape.append("STR")
             else:
                 shape.append(tok)
-        for n in (1, 2, 3):
+        for n in (1, 2, 3):                                        # what the code looks like
             for i in range(len(shape) - n + 1):
                 feats["s%d:" % n + " ".join(shape[i:i + n])] += 1.0
         return feats
@@ -64,6 +65,7 @@ class HashingEmbedder:
 
 
 class LangChainEmbedder:
+
     def __init__(self, inner, name: str, default_similarity: float = 0.82, batch: int = 16):
         self.inner, self.name, self.default_similarity, self.batch = inner, name, default_similarity, batch
         self.dim = len(inner.embed_query("def probe(): pass"))
@@ -93,11 +95,11 @@ def make_embedder(settings: Settings | None = None):
     if want == "hash":
         return HashingEmbedder()
     if want == "auto" and not host_exists(s.ollama_url):
-        return HashingEmbedder()
+        return HashingEmbedder()                                  # no model server at all
     ensure_local_url(s.ollama_url, s.allow_remote)
     if want == "auto" and not ollama_reachable(s.ollama_url):
         return HashingEmbedder()
-    from langchain_ollama import OllamaEmbeddings
+    from langchain_ollama import OllamaEmbeddings                  # imported lazily: it is an optional extra
     try:
         return LangChainEmbedder(OllamaEmbeddings(model=s.embed_model, base_url=s.ollama_url), f"ollama:{s.embed_model}")
     except Exception:

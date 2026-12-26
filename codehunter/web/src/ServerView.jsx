@@ -26,7 +26,7 @@ function useRoute() {
   return route;
 }
 const goTo = (owner, name) => { window.location.hash = `#server/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`; };
-const rememberOwner = (owner) => { try { localStorage.setItem("hunt.owner", owner); } catch { /* Owner selection is optional. */ } };
+const rememberOwner = (owner) => { try { localStorage.setItem("hunt.owner", owner); } catch { /* only a convenience */ } };
 const knownOwner = () => { try { return localStorage.getItem("hunt.owner") || ""; } catch { return ""; } };
 
 function pushWords(p) {
@@ -228,7 +228,7 @@ function NewRepo({ owner, fixed, onCreated, onError }) {
       rememberOwner(who.trim());
       setName("");
       await onCreated();
-      goTo(made.owner || who.trim(), made.name || name.trim());       // Open setup after creating the repository.
+      goTo(made.owner || who.trim(), made.name || name.trim());
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onError(err);
       else setProblem(err.message);
@@ -253,6 +253,7 @@ function NewRepo({ owner, fixed, onCreated, onError }) {
   );
 }
 
+// Local projects have a working directory; hosted repositories do not.
 function NotYet({ projects, owner, onMake, onChanged, onError }) {
   if (projects.length === 0) return null;
   return (
@@ -289,7 +290,6 @@ export default function ServerView({ config, onError }) {
     try {
       const [hosted, reviewed] = await Promise.all([get("/api/hosted"), get("/api/repos")]);
       setData(hosted);
-      // Only local project folders can be pushed from here.
       setProjects(reviewed.filter((r) => r.path && !r.name.includes("/")).map((r) => ({ id: r.id, name: r.name, path: r.path })));
     } catch (e) { onError(e); }
   }, [onError]);

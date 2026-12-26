@@ -6,7 +6,6 @@ import { Colored, CopyButton, KINDS, Mark, Msg } from "./views.jsx";
 
 const enc = encodeURIComponent;
 
-// Route: #server/owner/name[/view/ref/path].
 export function hrefFor(repo, view, ref, path) {
   let out = `#server/${enc(repo.owner)}/${enc(repo.name)}`;
   if (!view) return out;
@@ -25,7 +24,6 @@ export function parseRoute(hash) {
   return { owner, name, view, ref, path: path.join("/") };
 }
 
-// Refresh when branch tips change; keep old data visible until the response arrives.
 export function useApi(url, stamp) {
   const [state, setState] = useState({ url: "", loading: true });
   useEffect(() => {

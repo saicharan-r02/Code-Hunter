@@ -232,7 +232,7 @@ class RemoveTests(Browsing):
         modes = []
 
         def watch(folder, *args, **kw):
-            # Windows cannot delete read-only Git objects.
+            # Windows cannot delete read-only files, and git objects are stored read-only
             modes.extend(os.stat(os.path.join(base, f)).st_mode & 0o200 for base, _, files in os.walk(folder) for f in files)
             real_rmtree(folder, *args, **kw)
 
@@ -277,6 +277,8 @@ class TokenBrowseTests(Browsing):
 
 
 class NoTokenTests(HostFixture):
+    """Test local-only ports as they are published by docker compose."""
+
     def container_server(self, **settings):
         s = Settings(**{**self.settings.__dict__, **settings})
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(server.Api(s), "0.0.0.0"))

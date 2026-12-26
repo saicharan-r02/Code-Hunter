@@ -34,6 +34,7 @@ def _key(s: Settings) -> tuple:
 
 
 def get_runtime(settings: Settings | None = None) -> Runtime:
+    """One store/embedder/model per process (the store keeps one connection per thread)."""
     s = settings or Settings.from_env()
     key = _key(s)
     with _lock:
@@ -86,6 +87,7 @@ def error_result(path: str, blob: str, message: str) -> dict:
 
 
 def review_task(run: str, repo_path: str, repo_id: str, path: str, blob: str, project: dict, sig: str, settings: Settings | None = None) -> dict:
+    """Record review failures instead of raising inside a worker."""
     from .repo import Repository
     started = time.time()
     rt = get_runtime(settings)
@@ -96,7 +98,7 @@ def review_task(run: str, repo_path: str, repo_id: str, path: str, blob: str, pr
         result = agent.review_file(repo_id, path, blob, project, source=read(path))
         result["sig"] = sig
         status = "ok"
-    except Exception as exc:
+    except Exception as exc:                                     # one bad file must not stop the run
         result = error_result(path, blob, f"{type(exc).__name__}: {exc}")
         status = "error"
     done, total = rt.store.save_review(run, path, blob, status, result, time.time() - started)
@@ -126,13 +128,14 @@ MAX_RESENDS = 3
 
 
 def broker_is_empty(redis_url: str, queue: str) -> bool:
+    """Treat an unreachable broker as non-empty to avoid resending jobs blindly."""
     try:
         import redis
         client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=5)
-        for key in client.scan_iter(match=queue + "*", count=200):
+        for key in client.scan_iter(match=queue + "*", count=200):         # the list(s) of waiting tasks
             if client.type(key) == b"list" and client.llen(key):
                 return False
-        for raw in client.hvals("unacked"):
+        for raw in client.hvals("unacked"):                                # tasks a worker has taken and not finished
             if json.loads(raw)[-1] == queue:
                 return False
         return True
@@ -141,6 +144,8 @@ def broker_is_empty(redis_url: str, queue: str) -> bool:
 
 
 class LostTaskGuard:
+    """Resend vanished Celery tasks with a retry limit so runs can finish."""
+
     def __init__(self, run: str, jobs: list[dict], settings: Settings, *, queue: str, max_resends: int = MAX_RESENDS,
                  broker_empty=None, publish=None):
         self.run, self.jobs, self.max_resends = run, list(jobs), max_resends
@@ -154,6 +159,7 @@ class LostTaskGuard:
         review_file_task.apply_async(kwargs=job, queue=self.queue)
 
     def check(self) -> bool:
+        """Look once. Returns False when there is nothing more to watch (the run has ended)."""
         store = self.rt.store
         row = store.get_run(self.run)
         if row is None or row["status"] != "running":
@@ -195,10 +201,10 @@ def start_guard(guard: LostTaskGuard, interval: float | None = None) -> threadin
                 try:
                     if not guard.check():
                         break
-                except Exception:                                    # Retry if Redis or the database is temporarily unavailable.
+                except Exception:                                    # Redis or the database blinked: look again next time
                     continue
         finally:
-            guard.rt.store.close()                                   # Close this thread's database connection.
+            guard.rt.store.close()                                   # this thread's own database connection
             with _lock:
                 _guards.pop(guard.run, None)
 
@@ -244,12 +250,12 @@ def _inline_pool(threads: int) -> ThreadPoolExecutor:
 
 
 def shutdown_pool() -> None:
+    """Close worker threads before deleting their database-backed project on Windows."""
     stop_guards()
     with _lock:
         pool = _pool.pop("pool", None)
         _pool.pop("size", None)
     if pool is not None:
-        # Close worker threads before Windows removes their database files.
         pool.shutdown(wait=True)
 
 
@@ -267,7 +273,7 @@ def already_reviewed(store, repo_path: str, repo_id: str, rev: str = "HEAD") -> 
     from .repo import Repository
     try:
         commit = Repository(repo_path).resolve_commit(rev)
-    except Exception:
+    except Exception:                                        # unknown revision etc.: let the normal path report it
         return None
     latest = store.latest_run(repo_id)
     if not latest or latest["commit_sha"] != commit or latest["status"] not in ("done", "running"):
@@ -319,14 +325,14 @@ def start_review(path: str = ".", rev: str = "HEAD", *, executor: str = "auto", 
         try:
             from .celery_app import QUEUE
             from .tasks import review_file_task
-            rt.store.update_run_summary(run, {"executor": mode, "queued": len(jobs), "reused": reused})   # Publish before any task can finish.
+            rt.store.update_run_summary(run, {"executor": mode, "queued": len(jobs), "reused": reused})   # before any task can finish
             for job in jobs:
                 review_file_task.apply_async(kwargs=job, queue=QUEUE)
-        except Exception as exc:                                  # Fall back to inline review if queue submission fails.
+        except Exception as exc:                                  # the queue is down: do the work here instead
             mode, why = "inline", f"could not reach the queue ({type(exc).__name__}); reviewing in this process"
             queue_error = why
     if mode == "celery":
-        start_guard(LostTaskGuard(run, jobs, s, queue=QUEUE))
+        start_guard(LostTaskGuard(run, jobs, s, queue=QUEUE))      # sends a file again if Redis loses its task
     if mode != "celery":
         rt.store.update_run_summary(run, {"executor": mode, "queued": len(jobs), "reused": reused})
     if mode == "inline":

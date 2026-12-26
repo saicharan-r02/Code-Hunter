@@ -74,7 +74,7 @@ export default function App() {
 
   const fail = useCallback((e) => {
     if (!(e instanceof ApiError && e.status === 401)) setError(e.message);
-    else if (getToken()) { setToken(""); setRound((r) => r + 1); }     // Retry without a rejected token.
+    else if (getToken()) { setToken(""); setRound((r) => r + 1); }     // a token from before: try without it
     else setNeedToken(true);
   }, []);
 

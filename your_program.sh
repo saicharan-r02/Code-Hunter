@@ -1,5 +1,5 @@
 #!/bin/sh
-# Set the import path explicitly to avoid shadowing by project modules.
+# Keep project imports ahead of modules that could shadow them.
 set -e
 
 # CodeCrafters uses .git; normal hunt mode uses .hunt.

@@ -16,7 +16,7 @@ SESSION_SECONDS = 30 * 24 * 3600
 MIN_PASSWORD, MAX_PASSWORD, MAX_USERNAME = 8, 200, 39
 TOKEN_PREFIX = "hunt_"
 MAX_TOKENS = 50
-FAILURES_ALLOWED, FAILURE_WINDOW = 10, 15 * 60          # Per-caller and per-name failed-login limit.
+FAILURES_ALLOWED, FAILURE_WINDOW = 10, 15 * 60          # wrong passwords per caller and name, then wait
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
 
 SCHEMA = (
@@ -30,6 +30,8 @@ SCHEMA = (
 
 
 class AccountError(Exception):
+    """Something the person can act on; ``status`` is the HTTP status that says it."""
+
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
@@ -90,7 +92,7 @@ class Accounts:
         self.signup_code = signup_code
         self._failures: dict[tuple[str, str], list[float]] = {}
         self._guard = threading.Lock()
-        self._unknown = hash_password(secrets.token_hex(16))        # Match password-check timing for unknown names.
+        self._unknown = hash_password(secrets.token_hex(16))        # to take the same time for a name nobody has
         for statement in SCHEMA:
             self.db.run(statement)
 
@@ -106,7 +108,7 @@ class Accounts:
 
     def register(self, username: str, password: str, code: str = "", caller: str = "") -> dict:
         if self.signup_code:
-            who = (caller, "\0invite")                              # Use a separate rate-limit bucket for invite checks.
+            who = (caller, "\0invite")                              # no user name can be this
             self._attempt(who)
             if not hmac.compare_digest(str(code or "").strip().encode(), self.signup_code.encode()):
                 raise AccountError("this server needs an invite code to sign up, and that one is not right", 403)
@@ -121,19 +123,19 @@ class Accounts:
             self.db.run("INSERT INTO users(name_key, username, password, created, is_admin) VALUES(?,?,?,?,?)"
                         " ON CONFLICT(name_key) DO NOTHING", (key, username, hashed, time.time(), first))
         row = self.db.one("SELECT * FROM users WHERE name_key=?", (key,))
-        if row["password"] != hashed:                               # A concurrent registration claimed the name.
+        if row["password"] != hashed:                               # someone else took the name a moment earlier
             raise taken
         return _public(row)
 
     def _attempt(self, who: tuple[str, str]) -> None:
-        # Count and check under one lock so concurrent attempts cannot exceed the limit.
+        """Count attempts before checking so concurrent failures cannot bypass the limit."""
         now = time.time()
         with self._guard:
             recent = [t for t in self._failures.get(who, ()) if now - t < FAILURE_WINDOW]
             if len(recent) >= FAILURES_ALLOWED:
                 self._failures[who] = recent
                 raise AccountError("too many wrong tries; wait 15 minutes and try again", 429)
-            if len(self._failures) > 10000:                          # Bound the in-memory rate-limit map.
+            if len(self._failures) > 10000:                          # never grow without bound
                 self._failures.clear()
             self._failures[who] = recent + [now]
 
@@ -142,6 +144,7 @@ class Accounts:
             self._failures.pop(who, None)
 
     def verify(self, username: str, password: str, caller: str = "") -> dict:
+
         key = str(username or "").strip().lower()[:MAX_USERNAME + 1]
         who = (caller, key)
         self._attempt(who)
@@ -158,7 +161,7 @@ class Accounts:
         hashed = hash_password(check_password(new))
         with self.db.tx():
             self.db.run("UPDATE users SET password=? WHERE name_key=?", (hashed, user["key"]))
-            self.db.run("DELETE FROM sessions WHERE name_key=?", (user["key"],))        # Sign in again on every device.
+            self.db.run("DELETE FROM sessions WHERE name_key=?", (user["key"],))        # everyone signs in again
 
     def start_session(self, user: dict) -> str:
         secret = secrets.token_urlsafe(32)
@@ -178,7 +181,7 @@ class Accounts:
         self.db.run("DELETE FROM sessions WHERE token_hash=?", (_digest(secret),))
 
     def create_token(self, user: dict, label: str) -> tuple[str, str]:
-        # Return the secret once; store only its hash.
+        """Return the secret once; only its hash is stored."""
         label = " ".join(str(label or "").split())[:60] or "access token"
         if len(self.tokens(user)) >= MAX_TOKENS:
             raise AccountError(f"you already have {MAX_TOKENS} access tokens; delete one you do not use", 409)

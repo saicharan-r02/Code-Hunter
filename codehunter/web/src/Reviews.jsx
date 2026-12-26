@@ -124,6 +124,7 @@ export default function Reviews({ config, onError }) {
 
   useEffect(() => { loadRuns(repoId); }, [repoId, loadRuns]);
 
+  // Each push gets a separate review.
   useEffect(() => {
     const t = setInterval(async () => {
       if (document.hidden) return;

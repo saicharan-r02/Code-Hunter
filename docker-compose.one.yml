@@ -1,5 +1,4 @@
-# Never add -v to "down": it deletes your data.
-
+# Avoid `down -v`; it deletes persistent data.
 services:
   api:
     build: .
@@ -15,7 +14,7 @@ services:
     volumes:
       - ./repos:/repos
       - hunterdata:/data
-    # Keep this bound to localhost; otherwise the unauthenticated port is network-accessible.
+    # Keep the service local; dropping this binding exposes it to the network.
     ports:
       - "127.0.0.1:8765:8765"
 

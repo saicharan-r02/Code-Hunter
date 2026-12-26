@@ -4,17 +4,16 @@ import { layoutMap } from "./treemap.js";
 import { prefersReducedMotion } from "./hooks.js";
 import { plural } from "./format.js";
 
-const TALL = 190;                                        // Longest file height in map units.
+const TALL = 190;
 const COLOURS = ["ground", "plate", "line", "tower", "cool", "ember", "text", "lit", "import", "variable", "dead", "duplicate"];
 const MARK = { "unused-import": "import", "unused-variable": "variable", "dead-function": "dead", "duplicate": "duplicate" };
 
-// Sort non-overlapping towers back to front for the camera quadrant.
 function paintOrder(towers, sx, sz) {
   const n = towers.length;
   const after = Array.from({ length: n }, () => []);
   const waits = new Array(n).fill(0);
   const behind = (a, b) => {
-    let x = 0, z = 0;                                    // +1: a is behind b; -1: b is behind a.
+    let x = 0, z = 0;                                    // +1: a is behind b, -1: b is behind a, 0: no opinion
     if (a.to.x + a.to.w <= b.to.x + 0.01) x = sx; else if (b.to.x + b.to.w <= a.to.x + 0.01) x = -sx;
     if (a.to.z + a.to.d <= b.to.z + 0.01) z = sz; else if (b.to.z + b.to.d <= a.to.z + 0.01) z = -sz;
     if (x && z && x !== z) return 0;
@@ -112,7 +111,6 @@ export default function City({ files, onOpen, label }) {
       const swaying = !still && !v.drag && !v.hover;
       if (swaying) v.sway += dt;
       const yaw = v.yaw + Math.sin(v.sway * 0.28) * 0.14;
-      // Fit bounds across the camera's sway range.
       let spanX = 0, spanZ = 0;
       for (const turn of [-0.14, 0, 0.14]) {
         const cos = Math.abs(Math.cos(v.yaw + turn)), sin = Math.abs(Math.sin(v.yaw + turn));
@@ -149,14 +147,13 @@ export default function City({ files, onOpen, label }) {
           walls.push({ i, j: (i + 1) % 4, facing, side: nx * Math.cos(yaw) - nz * Math.sin(yaw) });
         }
         const marks = file ? file.marks : [];
-        // Line 1 maps to the top of the tower.
         const slabs = marks.map(([line, kind]) => {
           const thick = Math.max(4.5, h / Math.max(1, file.lines));
           const at = Math.max(0, Math.min(h - thick, h - (h * Math.max(line, 1)) / Math.max(1, file.lines)));
           return { at, thick, colour: c[MARK[kind]] || c.ember };
         });
         poly(base, mix(body, "#000000", 0.5));
-        for (const wall of walls) {                       // Draw far walls first so findings appear inside.
+        for (const wall of walls) {                       // glass: the far walls first, so the slabs sit inside
           if (wall.facing) continue;
           poly([base[wall.i], base[wall.j], top[wall.j], top[wall.i]], null, mix(body, c.ground, 0.45), 0.6);
         }
@@ -271,7 +268,7 @@ export default function City({ files, onOpen, label }) {
     el.addEventListener("pointercancel", () => { v.drag = null; });
     el.addEventListener("pointerleave", leave);
     el.addEventListener("keydown", keys);
-    // Redraw synchronously after resize to avoid a blank frame.
+    // Resizing clears the canvas, so redraw immediately.
     const resized = new ResizeObserver(() => { size(); cancelAnimationFrame(frame); draw(performance.now()); });
     resized.observe(el);
     const seen = new IntersectionObserver(([entry]) => { v.visible = entry.isIntersecting; if (v.visible) { last = performance.now(); wake(); } });

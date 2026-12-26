@@ -35,6 +35,7 @@ def _is_loopback(host: str) -> bool:
 
 
 class Api:
+
     def __init__(self, settings: Settings):
         self.settings = settings
         self._workers = (0.0, [])
@@ -65,7 +66,6 @@ class Api:
             return True
         hosted = self.hosted_name(record)
         if hosted is None:
-            # Local folders are admin-only.
             return bool(user and user["admin"])
         return self.accounts.can_write(user, hosted[0]) if write else self.accounts.can_read(user, *hosted)
 
@@ -109,7 +109,7 @@ class Api:
             if hosted:
                 entry["name"] = "/".join(hosted)
                 if self.accounts is not None:
-                    del entry["path"]                                # Do not expose server filesystem paths.
+                    del entry["path"]                                # where the server keeps it is nobody's business
             out.append(entry)
         return out
 
@@ -167,13 +167,13 @@ class Api:
 
         def work():
             try:
-                with lock:
+                with lock:                                        # two quick pushes: one after the other
                     pipeline.start_review(path, newest, settings=self.settings)
-            except Exception as exc:                              # The push succeeded; report why its review did not start.
+            except Exception as exc:                              # the push succeeded; say why no review came
                 sys.stderr.write(f"review of {owner}/{name} did not start: {type(exc).__name__}: {exc}\n")
             finally:
                 if pipeline.has_runtime(self.settings):
-                    self.rt.store.close()                         # Close this thread's database connection.
+                    self.rt.store.close()                         # this thread's own database connection
 
         thread = threading.Thread(target=work, daemon=True, name=f"push-review-{owner}-{name}")
         self._reviewing = [t for t in self._reviewing if t.is_alive()] + [thread]
@@ -184,7 +184,7 @@ class Api:
             thread.join(timeout)
 
     def new_hosted(self, owner: str, name: str) -> None:
-        # Keep new and recreated repositories private.
+        """Keep new repositories private even if a public one with that name was deleted externally."""
         self.hosted_repos.create(owner, name)
         if self.accounts is not None:
             self.accounts.forget_access(owner, name)
@@ -194,13 +194,13 @@ class Api:
         return self.hosted_repos.describe(owner, name)
 
     def delete_hosted(self, owner: str, name: str, confirm: str) -> dict:
+        """Require the caller to identify the repository before deleting it."""
         name = hosting.clean_repo_name(name)
-        # Require exact confirmation before destructive deletion.
         if confirm != f"{owner}/{name}":
             raise GitError(f"to delete it, send confirm: {owner}/{name}")
         folder = self.hosted_repos.path(owner, name)
         self.hosted_repos.delete(owner, name)
-        for record in self.rt.store.repos():
+        for record in self.rt.store.repos():                        # its saved reviews go with it
             if os.path.normcase(record["path"]) == os.path.normcase(folder):
                 self.rt.store.forget_repo(record["id"])
         if self.accounts is not None:
@@ -210,7 +210,6 @@ class Api:
     def forget(self, repo_id: str) -> dict:
         if repo_id not in {r["id"] for r in self.rt.store.repos()}:
             raise KeyError(repo_id)
-        # Forget dashboard data without touching project files.
         self.rt.store.forget_repo(repo_id)
         return {"forgotten": repo_id}
 
@@ -222,7 +221,6 @@ class Api:
 
     def source(self, run: str, path: str) -> dict | None:
         from .repo import Repository
-        # Only serve source that was included in this run's review.
         review = self.rt.store.get_review(run, path)
         row = self.rt.store.get_run(run)
         repo = next((r for r in self.rt.store.repos() if row and r["id"] == row["repo"]), None)
@@ -238,7 +236,7 @@ class Api:
         rev, force = str(body.get("rev") or "HEAD"), bool(body.get("force"))
         if not force:
             same = self._already_reviewed(repo, rev)
-            if same is not None:
+            if same is not None:                         # nothing new to look at: show the review that is already there
                 return same
         return pipeline.start_review(repo["path"], rev, force=force,
                                      executor=str(body.get("executor") or "auto"), settings=self.settings)
@@ -269,12 +267,12 @@ def make_handler(api: Api, bound_host: str):
     token = "" if accounts else api.settings.api_token           # with accounts, people sign in instead
     secret = api.settings.webhook_secret
     local_only = _is_loopback(bound_host) or (api.settings.local_only and not token)
-    # Allow explicitly configured local aliases.
+    # Extra names this computer answers to, e.g. "code-hunter" after adding `127.0.0.1 code-hunter` to the hosts file.
     allowed_hosts = LOCAL_HOSTS | {h.strip().lower() for h in os.environ.get("CODEHUNTER_ALLOWED_HOSTS", "").split(",") if h.strip()}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CodeHunter"
-        timeout = 120                                             # Bound time spent on silent connections.
+        timeout = 120                                             # a silent connection does not keep a thread for ever
 
         def log_message(self, fmt, *args):
             if os.environ.get("CODEHUNTER_ACCESS_LOG"):
@@ -302,7 +300,7 @@ def make_handler(api: Api, bound_host: str):
                 super().finish()
             finally:
                 if accounts:
-                    accounts.close()                              # Close this request's database connection.
+                    accounts.close()                              # this request's own database connection
 
         def _host_ok(self) -> bool:
             if accounts or not local_only:
@@ -314,22 +312,20 @@ def make_handler(api: Api, bound_host: str):
         def _from_this_computer(self) -> bool:
             raw = (self.headers.get("Host") or "").lower()
             host = raw[:raw.index("]") + 1] if raw.startswith("[") and "]" in raw else raw.split(":")[0]
-            # Proxy headers are not evidence that a request came from this computer.
             proxied = any(self.headers.get(h) for h in ("X-Forwarded-For", "X-Forwarded-Host", "Cf-Connecting-Ip", "Forwarded"))
             return host in ("localhost", "127.0.0.1", "[::1]") and not proxied
 
         def _from_another_site(self) -> bool:
-            # Git clients omit this browser-only header.
             return (self.headers.get("Sec-Fetch-Site") or "none") not in ("none", "same-origin")
 
         def _caller(self) -> str:
+            """Trust forwarded client addresses only from a configured nearby proxy."""
             peer = self.client_address[0]
             if not api.settings.trust_proxy:
                 return peer
-            # Trust forwarded addresses only behind an explicitly trusted private proxy.
             forwarded = ",".join(self.headers.get_all("X-Forwarded-For") or []).split(",")[-1].strip()
             try:
-                near = ipaddress.ip_address(peer).is_private
+                near = ipaddress.ip_address(peer).is_private      # the proxy is a neighbour, never a stranger
             except ValueError:
                 near = False
             return forwarded[:64] if near and forwarded else peer
@@ -393,8 +389,7 @@ def make_handler(api: Api, bound_host: str):
                 return False
             if not write and exists and accounts.can_read(user, owner, name):
                 return False
-            # Conceal private repositories from users without access.
-            if not user:
+            if not user:                                  # the same answer whether or not it exists
                 self._git_text(401, "sign in to use this repository (hunt login)", ask)
             elif write and (not exists or accounts.can_read(user, owner, name)):
                 self._git_text(403, f"you are signed in as {user['name']} and can only push to your own repositories: "
@@ -414,13 +409,13 @@ def make_handler(api: Api, bound_host: str):
             try:
                 owner, name = api.canonical(owner, name)
                 if accounts:
-                    hosted.path(owner, name)
+                    hosted.path(owner, name)                      # refuse odd names before anything else
                     if self._git_refused(owner, name, service):
                         return None
                 if not hosted.exists(owner, name):
                     if service != "git-receive-pack":
                         return self._git_text(404, "repository not found")
-                    with hosted.lock(owner, name):
+                    with hosted.lock(owner, name):               # the first push makes the repository
                         if not hosted.exists(owner, name):
                             api.new_hosted(owner, name)
                 repo = hosted.open(owner, name)
@@ -444,9 +439,9 @@ def make_handler(api: Api, bound_host: str):
                 if accounts:
                     hosted.path(owner, name)
                     if self._git_refused(owner, name, service):
-                        self.close_connection = True              # The request body remains unread.
+                        self.close_connection = True              # the body was not read
                         return None
-                # Clones stay small; pushes may be large.
+                # what a clone or pull asks for is small; only a push is large (and needs you to be signed in)
                 limit = hosting.MAX_PUSH_BYTES if service == "git-receive-pack" else min(hosting.MAX_PUSH_BYTES, 20 * 1024 * 1024)
                 body = hosting.read_request_body(self.rfile, self.headers, limit)
                 repo = hosted.open(owner, name)
@@ -471,7 +466,6 @@ def make_handler(api: Api, bound_host: str):
             return given.startswith("Bearer ") and hmac.compare_digest(given[7:], token)
 
         def _body(self) -> bytes | None:
-            # MAX_BODY limits memory use for API and webhook requests.
             try:
                 return hosting.read_request_body(self.rfile, self.headers, MAX_BODY)
             except GitError:
@@ -506,7 +500,7 @@ def make_handler(api: Api, bound_host: str):
                 return self._static(path)
             except AccountError as exc:
                 return self._json(exc.status, {"error": str(exc)})
-            except Exception as exc:                                  # Return route errors without crashing the server thread.
+            except Exception as exc:                                  # report, do not crash the server thread
                 return self._json(500, {"error": f"{type(exc).__name__}: {exc}"[:300]})
 
         def _api_get(self, path: str, query: dict, user: dict | None = None, how: str = ""):
@@ -561,7 +555,7 @@ def make_handler(api: Api, bound_host: str):
 
         def do_POST(self):
             path = urlparse(self.path).path
-            # Webhook authenticity comes from its signature, not the Host header.
+            # GitHub reaches the webhook under a public name; its signature protects it, not the Host header.
             if path != "/webhook/github" and not self._host_ok():
                 return self._json(403, {"error": "unexpected Host header"})
             git = GIT_PATH.fullmatch(path)
@@ -636,7 +630,7 @@ def make_handler(api: Api, bound_host: str):
             text = lambda key: data.get(key) if isinstance(data.get(key), str) else ""
             if path in ("/api/signup", "/api/login"):
                 if path == "/api/signup":
-                    # Restrict first-account creation to the server host unless invites are enabled.
+                    # Without an invite code, a shared address must not let a stranger make an account (or claim yours).
                     if not api.settings.signup_code and not self._from_this_computer():
                         return answer(403, {"error": "new accounts can only be made on the computer that runs this server, "
                                                      "until an invite code is set (CODEHUNTER_SIGNUP_CODE)"})
@@ -659,7 +653,7 @@ def make_handler(api: Api, bound_host: str):
                 return answer(200, {"ok": True}, None if how == "token" else self._session_header("", 0))
             if not user:
                 return answer(401, {"error": NOT_SIGNED_IN})
-            # Require a session cookie for changes to account credentials.
+            # Account settings are for the person at the web page, not for a token that may have leaked.
             m = re.fullmatch(r"/api/tokens/([0-9a-f]+)/delete", path)
             if path == "/api/password" or m:
                 if how != "cookie":
@@ -669,7 +663,7 @@ def make_handler(api: Api, bound_host: str):
                     return answer(200, {"ok": True})
                 accounts.change_password(user, text("old"), text("new"), self._caller())
                 return answer(200, {"ok": True}, self._session_header(accounts.start_session(user), SESSION_SECONDS))
-            if path == "/api/hosted":
+            if path == "/api/hosted":                             # your repositories live under your name
                 try:
                     owner, name = api.canonical(user["name"], text("name"))
                     visibility = text("visibility") or "private"
@@ -693,7 +687,7 @@ def make_handler(api: Api, bound_host: str):
                         return answer(200, api.set_visibility(user, owner, name, text("visibility")))
                 except GitError as exc:
                     return answer(404, {"error": str(exc)})
-                return False
+                return False                                      # delete: the normal code does it
             m = re.fullmatch(r"/api/repos/([^/]+)/(forget|review)", path)
             if m:
                 record = api.record(unquote(m.group(1)))
@@ -709,7 +703,7 @@ def make_handler(api: Api, bound_host: str):
             full = os.path.realpath(os.path.join(WEB_DIST, rel))
             root = os.path.realpath(WEB_DIST)
             if not (full == root or full.startswith(root + os.sep)) or not os.path.isfile(full):
-                full = os.path.join(root, "index.html")
+                full = os.path.join(root, "index.html")             # single-page app: unknown paths show the app
                 if not os.path.isfile(full):
                     return self._send(503, b"The dashboard files are missing (codehunter/web/dist). Rebuild with: cd codehunter/web && npm install && npm run build",
                                       "text/plain; charset=utf-8")
