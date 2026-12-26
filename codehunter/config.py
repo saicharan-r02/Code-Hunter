@@ -1,4 +1,3 @@
-"""Minimal reader for git's INI-like config files."""
 
 from __future__ import annotations
 
@@ -47,7 +46,6 @@ class Config:
 
 
 def _split_key(key: str) -> tuple[str, str | None, str]:
-    """'remote.origin.url' -> ('remote', 'origin', 'url'); 'user.name' -> ('user', None, 'name')."""
     parts = key.split(".")
     if len(parts) < 2 or not parts[0] or not parts[-1]:
         raise GitError(f"key does not contain a section: {key}")
@@ -67,8 +65,6 @@ def _quote(value: str) -> str:
 
 
 def set_value(path: str, key: str, value: str) -> None:
-    """Set ``key`` in the config file at ``path`` (created if missing), keeping
-    the rest of the file - comments and ordering included - untouched."""
     section, sub, name = _split_key(key)
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as f:
@@ -98,7 +94,6 @@ def set_value(path: str, key: str, value: str) -> None:
 
 
 def unset_value(path: str, key: str) -> bool:
-    """Remove ``key`` from the file. Returns False if it wasn't there."""
     section, sub, name = _split_key(key)
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as f:
@@ -120,15 +115,11 @@ def unset_value(path: str, key: str) -> bool:
 
 
 def global_config_path() -> str:
-    """hunt's own per-user settings file, ~/.huntconfig. It is the only per-user file hunt reads or writes, so
-    `hunt config --global` never changes the ~/.gitconfig that real git uses.
-    (With CODEHUNTER_REPO_DIR=.git, the CodeCrafters/compat mode, it stays ~/.gitconfig as before.)"""
     name = ".gitconfig" if os.environ.get("CODEHUNTER_REPO_DIR", "").strip() == ".git" else ".huntconfig"
     return os.path.join(os.path.expanduser("~"), name)
 
 
 def load_config(git_dir: str) -> Config:
-    """The per-user config first, then the repository's (which wins)."""
     cfg = Config()
     cfg.load(global_config_path())
     cfg.load(os.path.join(git_dir, "config"))
@@ -136,7 +127,6 @@ def load_config(git_dir: str) -> Config:
 
 
 def remove_section(path: str, section: str, sub: str | None = None) -> bool:
-    """Delete a whole ``[section "sub"]`` block. Returns False if it wasn't there."""
     section = section.lower()
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as f:

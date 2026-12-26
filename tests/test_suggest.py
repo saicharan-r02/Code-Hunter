@@ -1,5 +1,3 @@
-"""The offline helper-function suggester: it must produce code that behaves like the original, or refuse."""
-
 import os
 import sys
 import unittest
@@ -13,7 +11,6 @@ import ast                                                                      
 
 
 def rewrite(result, sources):
-    """Apply a suggestion: swap each block for its call and append the helper to the first file."""
     out = {}
     for i, call in enumerate(result["calls"]):
         lines = sources[call["path"]].split("\n")
@@ -65,10 +62,43 @@ class Synthesis(unittest.TestCase):
 
     def test_block_starting_mid_statement_is_grown_to_whole_statements(self):
         tree = ast.parse(A)
-        lo, hi, stmts, scope = expand_to_statements(tree, 4, 5)           # the loop header and the `if` line only
-        self.assertEqual((lo, hi), (4, 6))                                # ... so the whole loop is taken
+        lo, hi, stmts, scope = expand_to_statements(tree, 4, 5)
+        self.assertEqual((lo, hi), (4, 6))
         self.assertEqual(scope.name, "report_a")
         self.assertEqual(expand_to_statements(tree, 5, 5)[:2], (5, 6))    # a lone `if` line grows to the whole `if`
+
+    def check_functions(self, a, b, names, argument):
+        got = synthesize_helper([Occurrence("a.py", a, 1, len(a.rstrip().split("\n"))), Occurrence("b.py", b, 1, len(b.rstrip().split("\n")))])
+        self.assertIsNotNone(got)
+        new = rewrite(got, {"a.py": a, "b.py": b})
+        first = run_module(new["a.py"])
+        second = run_module(new["b.py"], {got["name"]: first[got["name"]]})
+        self.assertEqual(first[names[0]](argument), run_module(a)[names[0]](argument))
+        self.assertEqual(second[names[1]](argument), run_module(b)[names[1]](argument))
+        return got
+
+    def test_fstrings_reading_the_blocks_own_variables_keep_them_inside_the_helper(self):
+        a = ('def bill(cart):\n    lines = []\n    total = 0\n    for item, cost in sorted(cart.items()):\n        total += cost\n'
+             '        lines.append(f"{item} = {cost}")\n    lines.append(f"Total: {total}")\n    return "|".join(lines)\n')
+        b = a.replace("def bill", "def daily").replace("total", "sold").replace("Total: ", "Sold today: ")
+        got = self.check_functions(a, b, ("bill", "daily"), {"chai": 20, "bun": 15})
+        self.assertEqual(got["parameters"], ["cart", "label"])
+
+    def test_fstrings_that_differ_only_in_a_renamed_local_need_no_parameter(self):
+        a = 'def f(xs):\n    total = 0\n    for x in xs:\n        total += x\n    return f"{total}"\n'
+        b = a.replace("def f", "def g").replace("total", "sold")
+        self.assertEqual(self.check_functions(a, b, ("f", "g"), [1, 2, 3])["parameters"], ["xs"])
+
+    def test_fstrings_that_read_different_things_are_refused(self):
+        a = 'def f(xs):\n    low = min(xs)\n    high = max(xs)\n    return f"{low}" + str(high)\n'
+        b = a.replace("def f", "def g").replace('f"{low}"', 'f"{high}"')
+        self.assertIsNone(synthesize_helper([Occurrence("a.py", a, 1, 4), Occurrence("b.py", b, 1, 4)]))
+
+    def test_a_variable_read_only_inside_an_fstring_is_still_passed_in(self):
+        a = 'def f(who):\n    out = []\n    for n in range(2):\n        out.append(f"{who}{n}")\n    return out\n'
+        got = synthesize_helper([Occurrence("a.py", a, 3, 4), Occurrence("b.py", a.replace("def f", "def g"), 3, 4)])
+        self.assertIsNotNone(got)
+        self.assertIn("who", got["parameters"])
 
     def test_an_operator_difference_is_not_a_parameter(self):
         b = B.replace("+=", "-=")
@@ -99,7 +129,7 @@ class Synthesis(unittest.TestCase):
     def test_names_from_the_enclosing_function_are_passed_but_module_level_names_are_not(self):
         a = ("LIMIT = 10\n\ndef f(xs, scale):\n    out = []\n    for x in xs:\n        if x > LIMIT:\n            out.append(x * scale)\n    return out\n")
         b = a.replace("def f", "def g").replace("append(x * scale)", "append(x * scale + 1)")
-        # the copies differ in structure here (extra `+ 1`), so make them differ only in a literal instead
+        # Keep this case focused on literal differences.
         b = a.replace("def f", "def g").replace("x > LIMIT", "x > LIMIT + 0").replace(" + 0", "")
         got = synthesize_helper([Occurrence("a.py", a, 4, 7), Occurrence("b.py", b, 4, 7)])
         self.assertIsNotNone(got)
@@ -108,7 +138,7 @@ class Synthesis(unittest.TestCase):
 
     def test_read_before_write_variable_is_passed_in_and_given_back(self):
         a = "def f(xs):\n    total = 100\n    count = 0\n    for x in xs:\n        count += 1\n        count += x * 2\n    return total + count\n"
-        # `count` is created in the block, so it is local; `total` is only read afterwards
+        # count is local; total is read after the extracted block.
         b = a.replace("def f", "def g").replace("* 2", "* 4")
         got = synthesize_helper([Occurrence("a.py", a, 4, 6), Occurrence("b.py", b, 4, 6)])
         self.assertIsNotNone(got)
@@ -152,7 +182,7 @@ class Synthesis(unittest.TestCase):
         self.assertIsNone(synthesize_helper([Occurrence("a.py", fa, 1, 5), Occurrence("b.py", fb, 1, 5)]))
 
     def test_copies_that_read_different_things_are_not_equivalent_and_are_refused(self):
-        # same tokens, but the second copy never initialises the accumulator it adds to (it expects one from outside)
+        # The second copy reads an accumulator it never initializes.
         a = "def f(xs):\n    acc = 0\n    for x in xs:\n        acc += x * 2\n    return acc\n"
         b = "def g(xs):\n    acc = 0\n    for x in xs:\n        tot += x * 2\n    return acc\n"
         self.assertIsNone(synthesize_helper([Occurrence("a.py", a, 2, 4), Occurrence("b.py", b, 2, 4)]))

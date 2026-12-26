@@ -1,4 +1,3 @@
-"""`codehunter ...` as a user runs it, in a subprocess, against repositories made with codehunter itself."""
 
 import json
 import os
@@ -64,7 +63,6 @@ class ReviewCli(GitTestCase):
         self.assertIn("0 of 2 files need a review (2 reused from the last review)", again)
 
     def run_ids(self):
-        """The runs in the review list (the database the test's `hunt` uses), oldest first."""
         from codehunter.store import Store
         store = Store("sqlite:///" + os.path.join(self.tmp, "h.db").replace(os.sep, "/"))
         try:
@@ -151,7 +149,6 @@ class ReviewCli(GitTestCase):
         self.assertRegex(out, r"1 of 3 files need a review \(2 reused from the last review\)")
 
     def test_changing_one_half_of_a_duplicate_reviews_both_halves(self):
-        """The duplicate (and its suggested helper) is about both files, so both are looked at again."""
         self.pg("review")
         self.write("b.py", B + "\nprint('changed')\n")
         self.pg("add", ".")

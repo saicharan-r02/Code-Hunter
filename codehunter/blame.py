@@ -1,13 +1,3 @@
-"""blame: which commit last touched each line of a file.
-
-Method: start with every line of the file as of the chosen revision, "owned" by that commit.
-For a commit C and its parent P, a line that also appears (unchanged) in P is not C's doing, so
-it is handed down to P; a line that is not in P was introduced by C, and C is blamed.  Repeat
-until every line is blamed.  Each line travels independently, so the order does not matter.
-
-Merge commits hand a line to the first parent that has it; a line found in no parent was
-written by the merge itself (a conflict resolution) and the merge is blamed.
-"""
 
 from __future__ import annotations
 
@@ -22,7 +12,6 @@ from .repo import Repository
 
 
 class Blamer:
-    """Blame one file; keeps caches so asking about many files in one repo stays fast."""
 
     def __init__(self, repo: Repository):
         self.repo = repo
@@ -46,7 +35,6 @@ class Blamer:
 
     @lru_cache(maxsize=4096)
     def _carry(self, commit_sha: str, parent_sha: str, path: str) -> dict[int, int] | None:
-        """{line index in commit -> line index in parent} for lines the commit left alone."""
         mine, theirs = self.lines_at(commit_sha, path), self.lines_at(parent_sha, path)
         if mine is None or theirs is None:
             return None
@@ -57,7 +45,6 @@ class Blamer:
         return carried
 
     def blame(self, rev_sha: str, path: str) -> list[tuple[str, int]]:
-        """For each line of ``path`` at ``rev_sha``: (commit that wrote it, its line number there)."""
         start = self.lines_at(rev_sha, path)
         if start is None:
             raise GitError(f"no such path '{path}' in {rev_sha[:7]}")

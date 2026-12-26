@@ -1,8 +1,3 @@
-"""CodeHunter talking to an Ollama server through LangChain, with a stand-in server on 127.0.0.1.
-
-This checks the plumbing (addresses, JSON, streaming, embeddings, what is and is not sent), not the quality of
-any real model: no real language model is available in the test environment.
-"""
 
 import json
 import os

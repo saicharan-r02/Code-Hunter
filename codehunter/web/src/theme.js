@@ -1,4 +1,3 @@
-// Light, dark or follow the computer. The choice is remembered in this browser only (and the page works without it).
 const KEY = "codehunter-theme";
 
 export const getTheme = () => {

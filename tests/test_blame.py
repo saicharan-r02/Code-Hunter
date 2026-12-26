@@ -1,4 +1,3 @@
-"""blame: every line must be attributed to the same commit real git chooses."""
 
 import re
 
@@ -6,7 +5,6 @@ from helpers import Twin
 
 
 def per_line_commits(git_output: str) -> list[str]:
-    """Commit id of each line from `git blame --line-porcelain` (header lines start with a 40-hex id)."""
     return [m.group(1) for m in re.finditer(r"(?m)^([0-9a-f]{40}) \d+ \d+", git_output)]
 
 
@@ -17,7 +15,6 @@ class BlameTests(Twin):
         self.assertEqual(mine, theirs, f"blame {' '.join(flags)} {path}")
 
     def lines_blamed_like_git(self, path="f.txt"):
-        """Compare per-line commit ids, independent of output layout, via the abbreviated ids we print."""
         ours = [l.split(" ", 1)[0].lstrip("^") for l in self.pg_out("blame", path, cwd=self.a).splitlines()]
         theirs = per_line_commits(self.git_out("blame", "--line-porcelain", path, cwd=self.b))
         self.assertEqual(len(ours), len(theirs))

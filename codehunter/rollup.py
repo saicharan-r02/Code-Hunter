@@ -1,4 +1,3 @@
-"""Project-wide findings from cached per-file facts (no parsing, so it is fast after any change)."""
 
 from __future__ import annotations
 
@@ -15,6 +14,5 @@ def project_rollup(store, repo_id: str, include_low: bool = False, min_lines: in
 
 
 def slice_for(rollup: dict, path: str) -> dict:
-    """The part of a project rollup that concerns one file."""
     return {"dead": [d for d in rollup["dead"] if d["path"] == path],
             "clones": [c for c in rollup["clones"] if any(o["path"] == path for o in c["occurrences"])]}

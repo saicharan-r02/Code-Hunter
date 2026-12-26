@@ -1,12 +1,3 @@
-"""Project toolkit: commands real Git does not have, for the questions a team actually asks.
-
-    todo       what is left unfinished in the code (TODO / FIXME / HACK ...), and who wrote it
-    tree       the project laid out as a tree, with change markers and sizes
-    changelog  release notes written from your commit messages (conventional commits)
-    release    pick the next version number, write the notes, tag it
-    recap      what did I (or we) do this week
-    hotspots   which files change most, and who knows them
-"""
 
 from __future__ import annotations
 
@@ -27,9 +18,8 @@ from .util import err, out, quote_path
 UTC = datetime.timezone.utc
 
 
-# ------------------------------------------------------------------ helpers
 def now() -> float:
-    """The current time; CODEHUNTER_NOW=<unix seconds> pins it (used by the tests)."""
+    # Keep tests deterministic when CODEHUNTER_NOW is set.
     pinned = os.environ.get("CODEHUNTER_NOW")
     return float(pinned) if pinned else time.time()
 
@@ -53,7 +43,6 @@ def ago(ts: float, at: float | None = None) -> str:
 
 
 def parse_since(text: str, at: float | None = None) -> float:
-    """'3 days ago', '2 weeks', 'yesterday', 'last month', '2026-11-01' -> unix time."""
     at = at if at is not None else now()
     t = text.strip().lower()
     midnight = lambda ts: datetime.datetime.fromtimestamp(ts, UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -69,7 +58,7 @@ def parse_since(text: str, at: float | None = None) -> float:
     if t.startswith("@") and t[1:].isdigit():
         return float(t[1:])
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})[ t](\d{2}):(\d{2})(?::(\d{2}))?\s*(z|[+-]\d{4})?", t)
-    if m:                                                    # an exact moment, e.g. 2026-11-01 12:00:00 +0530
+    if m:
         base = datetime.datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}:{m.group(3)}:{m.group(4) or '00'}")
         zone = m.group(5) or "+0000"
         offset = 0 if zone == "z" else (1 if zone[0] == "+" else -1) * (int(zone[1:3]) * 3600 + int(zone[3:]) * 60)
@@ -103,7 +92,6 @@ def _read_text_file(path: str, limit: int = 1_000_000) -> bytes | None:
     return None if len(data) > limit or b"\0" in data[:8000] else data
 
 
-# --------------------------------------------------------------------- todo
 TAGS = ("TODO", "FIXME", "HACK", "XXX", "BUG")
 _LEADER = r"(?:#|//|/\*|\*|--|;|<!--|%|\"\"\"|''')"
 _SKIP_NAMES = re.compile(r"(?:-lock\.json|\.lock|\.min\.(?:js|css)|\.map|\.svg|\.ipynb)$")
@@ -188,7 +176,6 @@ def cmd_todo(args) -> int:
     return 0
 
 
-# --------------------------------------------------------------------- tree
 def cmd_tree(args) -> int:
     repo = open_repo()
     index = repo.load_index()
@@ -224,7 +211,7 @@ def cmd_tree(args) -> int:
             node = node.setdefault(d + "/", {})
         node[parts[-1]] = (size, marks.get(p, ""))
 
-    def total(node) -> tuple[int, int, int]:                  # (bytes, files, changed)
+    def total(node) -> tuple[int, int, int]:
         if isinstance(node, tuple):
             return node[0], 1, 1 if node[1] else 0
         b = f = c = 0
@@ -268,7 +255,6 @@ def cmd_tree(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------- changelog
 _CC = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>\S.*)$")
 GROUPS = [("breaking", "Breaking changes"), ("feat", "Features"), ("fix", "Bug fixes"), ("perf", "Performance"),
           ("refactor", "Refactoring"), ("docs", "Documentation"), ("test", "Tests"), ("build", "Build and CI"),
@@ -280,7 +266,6 @@ _TYPE_GROUP = {"feat": "feat", "feature": "feat", "fix": "fix", "bugfix": "fix",
 
 
 def classify(subject: str, body: str = "") -> dict:
-    """Read a commit message the conventional-commits way."""
     m = _CC.match(subject)
     breaking_note = re.search(r"(?m)^BREAKING[ -]CHANGE:\s*(.+)$", body)
     if m and m.group("type").lower() in _TYPE_GROUP:
@@ -294,7 +279,7 @@ def classify(subject: str, body: str = "") -> dict:
 
 def _entries(repo: Repository, shas: list[str], merges: bool) -> list[dict]:
     rows = []
-    for sha in reversed(shas):                               # newest first
+    for sha in reversed(shas):
         c = repo.read_commit(sha)
         if len(c.parents) > 1 and not merges:
             continue
@@ -305,7 +290,6 @@ def _entries(repo: Repository, shas: list[str], merges: bool) -> list[dict]:
 
 
 def render_section(heading: str, entries: list[dict], hashes: bool = True) -> tuple[str, str]:
-    """(heading line, body) for one release. The body has '### Group' blocks of bullet points."""
     by_group: dict[str, list[dict]] = defaultdict(list)
     for e in entries:
         by_group["breaking" if e["breaking"] else e["group"]].append(e)
@@ -325,7 +309,6 @@ def render_section(heading: str, entries: list[dict], hashes: bool = True) -> tu
 
 
 def tag_table(repo: Repository) -> list[tuple[str, str, int]]:
-    """[(tag name, commit it points at, commit time)] for every tag that reaches a commit."""
     rows = []
     for ref, sha in repo.list_refs("refs/tags/").items():
         try:
@@ -337,7 +320,6 @@ def tag_table(repo: Repository) -> list[tuple[str, str, int]]:
 
 
 def nearest_tag(repo: Repository, head: str) -> tuple[str, str] | None:
-    """The tag whose commit is the fewest commits behind ``head`` (what `describe` would name)."""
     mine = ancestors(repo, head)
     best = None
     for name, commit, _ts in tag_table(repo):
@@ -392,12 +374,10 @@ def cmd_changelog(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------------ release
 _SEMVER = re.compile(r"^(?P<prefix>\D*?)(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$")   # v1.2.3, 1.2.3, release-1.2.3
 
 
 def latest_release(repo: Repository, head: str):
-    """(prefix, (major, minor, patch), tag name, commit) of the highest stable semver tag behind ``head``."""
     mine = ancestors(repo, head)
     best = None
     for name, commit, _ts in tag_table(repo):
@@ -497,7 +477,6 @@ def cmd_release(args) -> int:
     return 0
 
 
-# -------------------------------------------------------------------- recap
 def _matches_author(commit, wanted: str) -> bool:
     name, email, _ts, _tz = split_ident(commit.author)
     w = wanted.lower()
@@ -547,9 +526,7 @@ def cmd_recap(args) -> int:
     return 0
 
 
-# ----------------------------------------------------------------- hotspots
 def changed_paths(repo: Repository, old_tree: str | None, new_tree: str | None, prefix: str = ""):
-    """Paths whose content differs between two trees; only subtrees that differ are opened."""
     a = {e.name: e for e in repo.read_tree(old_tree)} if old_tree else {}
     b = {e.name: e for e in repo.read_tree(new_tree)} if new_tree else {}
     for name in sorted(a.keys() | b.keys()):

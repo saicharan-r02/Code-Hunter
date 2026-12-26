@@ -1,4 +1,3 @@
-"""``push``: send our new objects to a remote and move its refs (git-receive-pack)."""
 
 from __future__ import annotations
 
@@ -17,9 +16,7 @@ from .transport import (AGENT, ZERO_SHA, RemoteInfo, demux_sideband, discover, o
 from .util import err
 
 
-# ------------------------------------------------------- what to send
 def _tree_objects(repo: Repository, tree_sha: str, into: set[str]) -> None:
-    """Add a tree and everything under it (gitlinks excluded) to ``into``."""
     if tree_sha in into:
         return
     into.add(tree_sha)
@@ -31,28 +28,21 @@ def _tree_objects(repo: Repository, tree_sha: str, into: set[str]) -> None:
 
 
 def objects_to_send(repo: Repository, new_shas: list[str], remote_tips: list[str]) -> list[str]:
-    """Every object reachable from ``new_shas`` that the remote can't already have.
-
-    The remote has everything reachable from the tips it advertised.  We skip the commits
-    reachable from those (that we also hold), and for the trees/blobs we exclude whatever
-    the boundary commits - the known parents of our new commits - already contain.
-    Over-sending a duplicate is harmless; *under*-sending would corrupt the remote, so
-    the exclusion set is deliberately conservative.
-    """
+    # Missing objects can corrupt the remote, so exclude only objects confirmed present.
     known: set[str] = set()
     for tip in remote_tips:
         if repo.objects.exists(tip):
             try:
                 known |= ancestors(repo, repo.peel(tip, "commit"))
             except GitError:
-                pass                                   # tag on a non-commit: ignore
+                pass
 
     send: list[str] = []
     seen: set[str] = set()
     new_commits: list[str] = []
     for sha in new_shas:
         kind = repo.objects.read(sha)[0]
-        while kind == "tag":                           # annotated tag: ship the tag object(s)
+        while kind == "tag":
             if sha not in seen:
                 seen.add(sha)
                 send.append(sha)
@@ -62,7 +52,7 @@ def objects_to_send(repo: Repository, new_shas: list[str], remote_tips: list[str
         if kind != "commit":
             raise GitError(f"pushing a {kind} directly is not supported")
         stack = [sha]
-        while stack:                                   # walk new history back to the known boundary
+        while stack:
             c = stack.pop()
             if c in known or c in seen:
                 continue
@@ -83,9 +73,7 @@ def objects_to_send(repo: Repository, new_shas: list[str], remote_tips: list[str
     return send
 
 
-# ------------------------------------------------------- the conversation
 def _send_pack(info: RemoteInfo, commands: list[tuple[str, str, str]], pack: bytes | None):
-    """POST ref-update commands (+ pack) and return {ref: error-or-None}."""
     wanted_caps = ["report-status", "side-band-64k", "delete-refs", "ofs-delta", f"agent={AGENT}"]
     caps = [c for c in wanted_caps if c.split("=")[0] in info.caps or c.startswith("agent")]
     if "report-status" not in info.caps:
@@ -119,9 +107,7 @@ def _send_pack(info: RemoteInfo, commands: list[tuple[str, str, str]], pack: byt
     return results
 
 
-# ------------------------------------------------------- the command
 def _expand(repo: Repository, spec: str):
-    """'[+]src[:dst]' -> (src ref or None for delete, dst ref, force)."""
     force = spec.startswith("+")
     spec = spec.lstrip("+")
     src, colon, dst = spec.partition(":")
@@ -131,7 +117,7 @@ def _expand(repo: Repository, spec: str):
             return name
         return f"refs/tags/{name}" if prefer_tag else f"refs/heads/{name}"
 
-    if colon and not src:                              # ':branch' deletes
+    if colon and not src:
         return None, full(dst), force
     if repo.read_ref(f"refs/heads/{src}") or src.startswith("refs/heads/"):
         src_ref = full(src)
@@ -216,7 +202,7 @@ def cmd_push(args) -> int:
             try:
                 fast = old in ancestors(repo, repo.peel(new, "commit")) if repo.objects.exists(old) else False
             except GitError:
-                fast = False                         # a tag that doesn't point at a commit
+                fast = False
             lines.append(f" {' ' if fast else '+'} {old[:7]}{'..' if fast else '...'}{new[:7]}  {arrow}"
                          + ("" if fast else " (forced update)"))
         if not problem and remote in remote_names(repo) and dst.startswith("refs/heads/"):

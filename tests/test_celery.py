@@ -1,8 +1,3 @@
-"""Real Redis, real Celery worker processes, real database: reviews run in parallel and survive a killed worker.
-
-Skipped when redis-server or celery is not installed. The language model is a stand-in HTTP server that takes a
-fixed time per answer, so the speed-up from several workers can be measured without a real model.
-"""
 
 import os
 import shutil
@@ -162,7 +157,6 @@ class RealWorkers(GitTestCase):
         row = self.pipeline.wait_for_run(info["run"], self.settings, timeout=timeout)
         return info, row, time.time() - started
 
-    # ------------------------------------------------------------------
     def test_files_are_reviewed_by_separate_worker_processes(self):
         self.start_worker(3, "w1")
         self.wait_for_workers(1)
@@ -199,8 +193,7 @@ class RealWorkers(GitTestCase):
         deadline = time.time() + 30
         while time.time() < deadline and store.get_run(info["run"])["done"] < 3:
             time.sleep(0.05)
-        # Three files are done, so the worker is between two files. Wait for its next question to the model: from then on it is
-        # in the middle of a file for at least half a second. (The moment between two files is different: see the next test.)
+        # Wait until the worker enters a file so the next kill interrupts it.
         asked = self.questions_asked()
         while time.time() < deadline and self.questions_asked() <= asked:
             time.sleep(0.005)
@@ -220,9 +213,7 @@ class RealWorkers(GitTestCase):
         self.assertEqual(len(store.reviews(info["run"])), FILES)
 
     def test_a_task_that_redis_loses_is_sent_again(self):
-        """Redis gives a task to a worker one moment before the worker writes it down. A worker killed in that moment takes the
-        task with it (this once left a run at 11 of 12 files on GitHub). Here the same thing is made to happen on purpose:
-        one task is taken out of the queue before any worker is running. The run must still finish, with all 12 files."""
+        # Simulate Redis losing an unacked task.
         import redis as r
         client = r.Redis.from_url(STATE["redis_url"])
         info = self.pipeline.start_review(self.work, settings=self.settings, executor="celery", force=True)
@@ -249,7 +240,6 @@ class RealWorkers(GitTestCase):
 
 @unittest.skipUnless(HAVE and HAVE_PG, "needs redis-server, celery and the pgvector test server")
 class RealWorkersOnPostgres(RealWorkers):
-    """The same, with PostgreSQL + pgvector shared by the submitter and every worker process."""
 
     def make_db(self):
         import psycopg

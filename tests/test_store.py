@@ -1,9 +1,3 @@
-"""CodeHunter's memory and incremental indexing, run against SQLite and against real PostgreSQL + pgvector.
-
-The repositories are built with codehunter itself (`hunt add`, `hunt commit`), so these tests also prove the
-indexer reads what codehunter writes. The key promise is checked with a counter on the embedder: after a one-file
-change, exactly that file's pieces are embedded again and nothing else.
-"""
 
 import os
 import sys
@@ -54,7 +48,6 @@ class CountingEmbedder(HashingEmbedder):
 
 
 def func(name, body_marker, extra=""):
-    """A 6-line function whose body depends on body_marker, so different markers do not look alike."""
     return (f"def {name}(items, limit):\n"
             f"    total = 0\n"
             f"    for item in items:\n"
@@ -64,7 +57,6 @@ def func(name, body_marker, extra=""):
 
 
 class Memory:
-    """Every test here runs once per database (see the two subclasses below)."""
 
     def make_store(self):
         raise NotImplementedError
@@ -94,7 +86,6 @@ class Memory:
                      "c.py": func("gamma", 5) + "\n\n" + func("delta", 7),
                      "README.md": "# not code\n", "pkg/util.js": "function f(a) {\n  return a + 1;\n}\nfunction g(a) {\n  return a * 2;\n}\n"})
 
-    # ------------------------------------------------------------ the main promise
     def test_first_index_covers_every_code_file(self):
         self.base()
         stats = self.index()
@@ -197,7 +188,6 @@ class Memory:
         self.assertGreater(stats["embedded_chunks"], 0)
         self.assertIsNotNone(self.store.get_facts(blob))
 
-    # ------------------------------------------------------------ similarity search (the RAG part)
     def test_similar_code_elsewhere_is_found_even_with_renamed_variables(self):
         original = ("def total_price(lines, tax):\n    subtotal = 0\n    for line in lines:\n        subtotal += line.price * line.qty\n"
                     "    if subtotal > 100:\n        subtotal -= 10\n    return subtotal * (1 + tax)\n")
@@ -236,7 +226,6 @@ class Memory:
         self.assertNotEqual(mine["repo"], theirs["repo"])
         self.assertEqual(self.store.neighbours(mine["repo"], "a.py", min_sim=0.5), [])
 
-    # ------------------------------------------------------------ runs and reviews
     def test_review_counter_has_exactly_one_last_finisher(self):
         run = self.store.start_run("r", "c" * 40, 3)
         seen = [self.store.save_review(run, f"f{i}.py", "b", "ok", {"i": i}) for i in range(3)]
@@ -265,13 +254,12 @@ class Memory:
         self.assertEqual(self.store.runs(mine["repo"]), [])
         self.assertEqual(self.store.reviews(run), [])
         self.assertEqual([r["id"] for r in self.store.repos()], [theirs["repo"]])
-        self.assertEqual(set(self.store.file_map(theirs["repo"])), {"z.py"})            # the other repository is untouched
-        self.assertEqual(self.store.counts()["blobs"], 1)                                # only its blob is left
-        self.store.forget_repo(mine["repo"])                                             # forgetting twice is harmless
+        self.assertEqual(set(self.store.file_map(theirs["repo"])), {"z.py"})
+        self.assertEqual(self.store.counts()["blobs"], 1)
+        self.store.forget_repo(mine["repo"])
 
     def test_exactly_one_finisher_even_when_many_files_finish_at_the_same_moment(self):
-        """Fast reviews (the offline reviewer) end together. If two of them counted before either committed, nobody would
-        see done == total and the run would hang forever one file short. Run it many times: it is a race."""
+        # Concurrent finishers must serialize run completion.
         import threading
         for trial in range(12):
             total = 6

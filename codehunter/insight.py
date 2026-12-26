@@ -1,4 +1,3 @@
-"""``hunt stats``: a quick, readable dashboard for a repository."""
 
 from __future__ import annotations
 

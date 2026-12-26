@@ -1,5 +1,3 @@
-"""guard (secret scanning), todo and tree: behaviour pinned with hand-written expectations
-(real git has no equivalents, so there is nothing to diff against)."""
 
 import json
 import os

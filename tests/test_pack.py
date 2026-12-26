@@ -1,4 +1,3 @@
-"""Packfile parsing: both delta encodings, and what happens when the data is bad."""
 
 import subprocess
 import unittest
@@ -34,7 +33,7 @@ class PackTests(GitTestCase):
         repo, _ = Repository.init(dest)
         count = unpack_objects(pack, repo.objects)
         self.assertGreater(count, 30)
-        # Point a branch at the tip so git can walk everything, then let git verify it all.
+        # Give Git a ref so fsck can traverse the unpacked objects.
         tip = self.git_out("rev-parse", "HEAD", cwd=self.work).strip()
         self.git("update-ref", "refs/heads/main", tip, cwd=dest)
         self.git("fsck", "--full", "--strict", cwd=dest)

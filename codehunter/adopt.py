@@ -1,15 +1,3 @@
-"""``adopt``: give a project folder that already has its files its own hunt repository (the ``.hunt`` folder).
-
-Use it when the project's history lives on a remote (GitHub, say) and the folder was made some other way, for
-example with real git. It never reads, writes or lists a ``.git`` folder, and it never changes a project file:
-
-1. create ``.hunt`` here,
-2. remember the remote as ``origin`` and download its history,
-3. point the local branch at the remote branch and stage that commit (a "mixed reset"),
-
-so ``hunt status`` afterwards shows only what really differs between your files and the remote commit.
-"""
-
 from __future__ import annotations
 
 import os
@@ -35,7 +23,7 @@ def cmd_adopt(args) -> int:
         raise GitError(f"{name} already exists in {folder}: this folder already has a hunt repository, "
                        f"so there is nothing to adopt. (To see its remote: hunt remote -v)")
 
-    info = discover(args.url)                      # ask the remote first: a wrong URL must leave nothing behind
+    info = discover(args.url)                      # Validate the remote before creating local state.
     url = split_credentials(args.url.rstrip("/"))[0] if info.auth else args.url
     heads = {n[len("refs/heads/"):]: s for n, s in info.refs if n.startswith("refs/heads/")}
     if not heads:
@@ -50,8 +38,8 @@ def cmd_adopt(args) -> int:
         config_path = os.path.join(repo.git_dir, "config")
         cfgmod.set_value(config_path, "remote.origin.url", url)
         cfgmod.set_value(config_path, "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-        repo._config = None                        # the config file changed: read it again
-        remote.fetch(repo, "origin", quiet=True, url=args.url)   # args.url may hold a password: it is used, never stored
+        repo._config = None                        # Invalidate the config cache after writing it.
+        remote.fetch(repo, "origin", quiet=True, url=args.url)   # Use credentials without saving them.
 
         tip = repo.read_ref(f"refs/remotes/origin/{branch}")
         if not tip or not repo.objects.exists(tip):
@@ -63,13 +51,13 @@ def cmd_adopt(args) -> int:
         cfgmod.set_value(config_path, f"branch.{branch}.merge", f"refs/heads/{branch}")
         repo._config = None
 
-        # Mixed reset: the staging area becomes that commit. The files on disk are not touched.
+        # Stage the remote commit without changing worktree files.
         flat = repo.flatten_tree(repo.read_commit(tip).tree)
         index = Index()
         index.entries = {p: IndexEntry(p, sha, int(mode, 8)) for p, (mode, sha) in flat.items()}
         repo.save_index(index)
     except BaseException:
-        shutil.rmtree(own, ignore_errors=True)     # only the folder this command just made
+        shutil.rmtree(own, ignore_errors=True)     # Remove only this command's new directory.
         raise
 
     same = changed = missing = 0

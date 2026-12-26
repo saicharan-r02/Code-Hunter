@@ -1,10 +1,3 @@
-"""Learning mode: ``hunt --explain <command>`` narrates what Git does under the hood.
-
-Every low-level write (objects, refs, the index, network steps) calls
-:func:`explain`.  Messages go to *stderr*, so stdout stays byte-for-byte what
-real git would print and scripts/tests are unaffected.  Set ``CODEHUNTER_EXPLAIN=1``
-to enable it without the flag.
-"""
 
 from __future__ import annotations
 

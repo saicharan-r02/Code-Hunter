@@ -1,18 +1,3 @@
-"""The reviewing agent: a LangGraph state machine that reviews one file.
-
-    load -> static -> retrieve -+-> judge -> suggest -> finish
-                                \\--------------------> finish      (nothing to look at)
-
-* load      read the file's source
-* static    unused variables/imports (from the file's cached facts) and dead functions (from the project rollup)
-* retrieve  RAG: ask the vector database which code elsewhere in the project looks like this file's code
-* judge     the local language model decides which findings are real and which duplicates are worth removing
-* suggest   write the reusable helper function that would replace a group of duplicates
-* finish    assemble the review
-
-With no language model reachable, ``judge`` and ``suggest`` fall back to rules (``codehunter.suggest``), so the
-agent always finishes. Nothing here talks to any server except the local model (see ``llm.py``).
-"""
 
 from __future__ import annotations
 
@@ -85,7 +70,6 @@ class ReviewAgent:
         self.mode = model_label(llm)
         self.graph = self._build()
 
-    # ------------------------------------------------------------------ graph
     def _build(self):
         from langgraph.graph import END, START, StateGraph
         g = StateGraph(ReviewState)
@@ -102,13 +86,11 @@ class ReviewAgent:
         return g.compile()
 
     def review_file(self, repo: str, path: str, blob: str, project: dict, source: str | None = None) -> dict:
-        """``project`` is this file's slice of the project rollup: {"dead": [...], "clones": [...]}."""
         state: ReviewState = {"repo": repo, "path": path, "blob": blob, "project": project, "notes": []}
         if source is not None:
             state["source"] = source
         return self.graph.invoke(state)["result"]
 
-    # ------------------------------------------------------------------ nodes
     def n_load(self, state: ReviewState):
         source = state.get("source")
         if source is None:
@@ -123,7 +105,6 @@ class ReviewAgent:
         return {"static": findings}
 
     def n_retrieve(self, state: ReviewState):
-        """Semantic neighbours that the exact-copy detector did not already report."""
         found = self.store.neighbours(state["repo"], state["path"], k=self.k, min_sim=self.similarity)
         covered = [(o["path"], o["start"], o["end"]) for c in state["project"].get("clones", []) for o in c["occurrences"]]
         fresh, seen = [], set()
@@ -131,7 +112,7 @@ class ReviewAgent:
             c, o = n["chunk"], n["other"]
             if any(p == state["path"] and _overlap(c["start"], c["end"], s, e) for p, s, e in covered) and \
                any(p == o["path"] and _overlap(o["start"], o["end"], s, e) for p, s, e in covered):
-                continue                                       # the token-level detector already found this pair
+                continue
             key = (c["start"], c["end"], o["path"], o["start"])
             if key in seen or (o["path"], o["start"], c["start"]) in seen:
                 continue
@@ -170,7 +151,6 @@ class ReviewAgent:
                              "duplicates": len(duplicates), "similar": len(similar)}}
         return {"result": result}
 
-    # ------------------------------------------------------------------ judging findings
     def _judge_findings(self, state, notes):
         out = []
         for f in state["static"]:
@@ -202,8 +182,7 @@ class ReviewAgent:
                 if v["real"]:
                     verdict = "confirmed"
                 elif out[idx]["kind"] in EXACT_KINDS and out[idx]["confidence"] == "high":
-                    # An unused import or variable is a fact read from the syntax tree. A small model that says "false alarm"
-                    # (it did, for all three, in a real run) may doubt it, but it may not make it disappear.
+                    # Model judgments cannot suppress syntax-based findings.
                     verdict = "unverified"
                     reason = ("the model doubts this, but the analyser is certain: " + reason).rstrip(": ")[:240]
                 else:
@@ -211,12 +190,11 @@ class ReviewAgent:
                 out[idx]["verdict"], out[idx]["reason"] = verdict, reason
         return out
 
-    # ------------------------------------------------------------------ judging duplicates
     def _judge_duplicates(self, state, notes):
         dups = []
         for clone in state["project"].get("clones", []):
             lines = clone["lines"]
-            verdict = "confirmed"                              # the copies are a fact; whether to merge them is the model's call
+            verdict = "confirmed"                              # The copies are verified; the model judges whether to merge them.
             reason = "the same logic appears %d times (%d lines)" % (len(clone["occurrences"]), lines)
             dups.append({"id": clone["id"], "kind": "exact", "lines": lines, "tokens": clone["tokens"],
                          "occurrences": clone["occurrences"], "message": clone["message"], "verdict": verdict,
@@ -259,7 +237,6 @@ class ReviewAgent:
                 items[idx]["verdict"] = "confirmed" if v["worth"] else "dismissed"
                 items[idx]["reason"] = str(v.get("reason", ""))[:240]
 
-    # ------------------------------------------------------------------ the helper function
     def _suggestion(self, dup, path, source, notes):
         key = f"{dup['id']}:{self.mode}:v{SUGGEST_VERSION}"
         cached = self.store.get_suggestion(key)
@@ -319,8 +296,6 @@ class ReviewAgent:
 
 
 def summarize(reviews: list[dict]) -> dict:
-    """Totals across a run's file reviews (what the dashboard header shows). Each finding is counted once, and
-    a duplicate group once even though every file that contains a copy lists it."""
     total = {"confirmed": 0, "unverified": 0, "dismissed": 0}
     kinds: dict[str, int] = {}
     seen: set = set()

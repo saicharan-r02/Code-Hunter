@@ -1,4 +1,3 @@
-"""CodeHunter's analysis engine: every expectation below is worked out by hand from the fixture text."""
 
 import os
 import sys
@@ -18,7 +17,6 @@ def findings(path, text):
 
 
 class FileEncodings(unittest.TestCase):
-    """Files written on Windows: a byte-order mark (Notepad, PowerShell 5 `Set-Content -Encoding utf8`) and CRLF line endings."""
     TEXT = "import os\n\n\ndef total(rows):\n    unused = 0\n    return sum(rows)\n"
 
     def seen(self, data):
@@ -284,7 +282,6 @@ if __name__ == "__main__":
 
 
 class CloneEdges(unittest.TestCase):
-    """A copy should not end on the next function's `def` line or start on an `else:`."""
 
     def test_clone_does_not_run_into_the_next_function_header(self):
         a = ("def first(items, vat):\n    amount = 0\n    for item in items:\n        amount += item.price * item.qty\n"

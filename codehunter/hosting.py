@@ -1,24 +1,3 @@
-"""hunt's own Git hosting: the part of ``hunt serve`` that works like the Git side of GitHub.
-
-    hunt serve                                   -> repositories live at http://localhost:8765/<owner>/<name>
-    hunt remote add origin http://localhost:8765/Isai/demo
-    hunt push -u origin main                     (the first push makes the repository)
-    hunt clone http://localhost:8765/Isai/demo   hunt adopt http://localhost:8765/Isai/demo
-
-It speaks Git's "smart HTTP" protocol, written from scratch here (no ``git`` program is run), so hunt can clone, fetch
-and push to it, and real git can too (that is how the tests check it).
-
-Each hosted repository is an ordinary hunt repository (a folder with a ``.hunt`` folder inside, and no files checked
-out) under ``<hunt home>/hosted/<owner>/<name>``.
-
-Rules the server keeps:
-* names are letters, digits, ``.``, ``_`` and ``-`` only, so a name can never point outside the hosting folder;
-* a push never rewrites history: updates that are not fast-forward are refused (CODEHUNTER_HOST_ALLOW_FORCE=1 allows
-  them), and the branch HEAD points at cannot be deleted;
-* a pushed branch must be a commit whose whole history arrived (a push with missing objects is refused);
-* tags that exist are never moved.
-"""
-
 from __future__ import annotations
 
 import gzip
@@ -26,6 +5,7 @@ import io
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 import zlib
@@ -44,12 +24,11 @@ RESERVED = {"api", "webhook", "assets", "static", "con", "prn", "aux", "nul",
             *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 MAX_PUSH_BYTES = int(os.environ.get("CODEHUNTER_MAX_PUSH_MB", "200") or 200) * 1024 * 1024
-PUSHES: deque = deque(maxlen=50)            # the newest pushes, for the dashboard
+PUSHES: deque = deque(maxlen=50)
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
-# ------------------------------------------------------------------ names and folders
 def check_name(kind: str, value: str) -> str:
     if not NAME_RE.match(value) or value.lower() in RESERVED or value.endswith((".", ".lock")):
         raise GitError(f"'{value}' is not a valid {kind} name: use letters, digits, '.', '_' and '-' only "
@@ -58,7 +37,6 @@ def check_name(kind: str, value: str) -> str:
 
 
 def clean_repo_name(name: str) -> str:
-    """'demo.git' -> 'demo' (the .git ending is only how Git servers write an address)."""
     return name[:-4] if name.endswith(".git") and len(name) > 4 else name
 
 
@@ -70,8 +48,6 @@ def default_hosted_dir() -> str:
 
 
 class HostedRepos:
-    """The folder that holds every hosted repository."""
-
     def __init__(self, root: str | None = None):
         self.root = os.path.abspath(root or default_hosted_dir())
 
@@ -83,7 +59,6 @@ class HostedRepos:
             os.path.isdir(os.path.join(self.path(owner, name), ".git"))
 
     def _twin(self, owner: str, name: str) -> str | None:
-        """An existing owner/name that differs only in letters' case (file systems disagree about those)."""
         try:
             for o in os.listdir(self.root):
                 if o.lower() == owner.lower():
@@ -113,6 +88,12 @@ class HostedRepos:
         folder = self.path(owner, name)
         if not self.exists(owner, name):
             raise GitError(f"repository '{owner}/{clean_repo_name(name)}' not found")
+        # Windows cannot delete read-only Git objects.
+        for base, _, files in os.walk(folder):
+            for file in files:
+                full = os.path.join(base, file)
+                if not os.path.islink(full):
+                    os.chmod(full, stat.S_IREAD | stat.S_IWRITE)
         shutil.rmtree(folder)
         parent = os.path.dirname(folder)
         if not os.listdir(parent):
@@ -162,9 +143,7 @@ def _commit_time(commit) -> int:
         return 0
 
 
-# ------------------------------------------------------------------ reading a request body
 def read_request_body(rfile, headers, limit: int = MAX_PUSH_BYTES) -> bytes:
-    """The body of a git request: plain, ``Transfer-Encoding: chunked`` (big pushes) and/or gzip (big fetch requests)."""
     if "chunked" in (headers.get("Transfer-Encoding") or "").lower():
         out = bytearray()
         while True:
@@ -173,14 +152,16 @@ def read_request_body(rfile, headers, limit: int = MAX_PUSH_BYTES) -> bytes:
                 size = int(size_line.split(b";")[0], 16)
             except ValueError:
                 raise GitError("bad chunked request") from None
+            if size < 0:
+                raise GitError("bad chunked request")
+            if len(out) + size > limit:
+                raise GitError("request too large")
             if size == 0:
-                while rfile.readline(1024).strip():          # trailers, up to the blank line
+                while rfile.readline(1024).strip():
                     pass
                 break
             out += rfile.read(size)
-            rfile.readline(8)                                # the CRLF after each chunk
-            if len(out) > limit:
-                raise GitError("request too large")
+            rfile.readline(8)
         body = bytes(out)
     else:
         try:
@@ -201,7 +182,6 @@ def read_request_body(rfile, headers, limit: int = MAX_PUSH_BYTES) -> bytes:
     return body
 
 
-# ------------------------------------------------------------------ the protocol
 def _sideband(data: bytes, size: int = 65515) -> bytes:
     out = bytearray()
     for i in range(0, len(data), size):
@@ -210,7 +190,6 @@ def _sideband(data: bytes, size: int = 65515) -> bytes:
 
 
 def advertise(repo: Repository, service: str) -> bytes:
-    """The answer to ``GET info/refs?service=git-upload-pack`` (or git-receive-pack): refs and abilities."""
     if service not in ("git-upload-pack", "git-receive-pack"):
         raise GitError("unknown service")
     refs = {n: s for n, s in repo.list_refs("refs/").items() if n.startswith(("refs/heads/", "refs/tags/"))}
@@ -233,7 +212,6 @@ def advertise(repo: Repository, service: str) -> bytes:
 
 
 def _pkts(body: bytes):
-    """(payload or None for a flush, offset after it) for each packet at the start of ``body``."""
     pos = 0
     while pos + 4 <= len(body):
         try:
@@ -252,7 +230,6 @@ def _pkts(body: bytes):
 
 
 def upload_pack(repo: Repository, body: bytes) -> bytes:
-    """Answer ``POST git-upload-pack``: what the client wants and already has -> a pack of the difference."""
     wants: list[str] = []
     haves: list[str] = []
     caps: set[str] = set()
@@ -281,7 +258,7 @@ def upload_pack(repo: Repository, body: bytes) -> bytes:
     common = [h for h in haves if repo.objects.exists(h)]
     answer = pkt_line(f"ACK {common[0]}\n") if common else pkt_line("NAK\n")
     if not done:
-        return answer                                       # a round of "what do we have in common?"
+        return answer
     try:
         shas = objects_to_send(repo, wants, common)
         pack = write_pack([repo.objects.read(s) for s in shas])
@@ -295,7 +272,6 @@ def upload_pack(repo: Repository, body: bytes) -> bytes:
 
 
 def _is_connected(repo: Repository, tip: str, known: set[str]) -> str | None:
-    """None when every object ``tip`` needs is present; otherwise the id of one that is missing."""
     if not repo.objects.exists(tip):
         return tip
     kind = repo.objects.read(tip)[0]
@@ -342,9 +318,6 @@ def _is_connected(repo: Repository, tip: str, known: set[str]) -> str | None:
 
 
 def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, list[dict]]:
-    """Answer ``POST git-receive-pack``: store the pack, move the refs, say what happened for each ref.
-
-    Returns (the response, the list of updates that were accepted)."""
     commands: list[tuple[str, str, str]] = []
     caps: set[str] = set()
     end = 0
@@ -376,7 +349,7 @@ def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, l
 
     allow_force = os.environ.get("CODEHUNTER_HOST_ALLOW_FORCE", "").lower() in ("1", "true", "yes")
     head_target = repo.head_ref()
-    # Everything the repository already holds is "known": a push only has to bring what is new.
+    # A push only needs to transfer objects this repository does not already hold.
     known: set[str] = set()
     for tip in repo.list_refs("refs/").values():
         try:
@@ -401,7 +374,7 @@ def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, l
         if (current or ZERO_SHA) != old:
             refuse("stale info: the branch moved, fetch first")
             continue
-        if new == ZERO_SHA:                                            # delete
+        if new == ZERO_SHA:
             if not current:
                 refuse("does not exist")
             elif ref == head_target:
@@ -435,7 +408,7 @@ def receive_pack(repo: Repository, body: bytes, who: str = "") -> tuple[bytes, l
         was_empty = not repo.list_refs("refs/heads/")
         repo.update_ref(ref, new, f"push{(' by ' + who) if who else ''}")
         if was_empty and ref.startswith("refs/heads/") and not repo.read_ref("HEAD"):
-            repo.write_symbolic_ref("HEAD", ref)                       # the first branch becomes the default
+            repo.write_symbolic_ref("HEAD", ref)
         lines.append(f"ok {ref}")
         accepted.append({"ref": ref, "old": old, "new": new})
 
@@ -451,9 +424,7 @@ def record_push(full_name: str, updates: list[dict], who: str = "") -> None:
                            "at": time.time(), "by": who})
 
 
-# ------------------------------------------------------------------ the `hunt host` command
 def cmd_host(args) -> int:
-    """``hunt host list | create owner/name | delete owner/name``: manage the repositories without a browser."""
     from .settings import Settings
     from .util import out
     hosted = HostedRepos(Settings.from_env().hosted_dir)
@@ -477,8 +448,18 @@ def cmd_host(args) -> int:
                 + (f"{len(info['branches'])} branch(es), latest: {tip['subject']}" if tip else "empty"))
         return 0
     owner, name = split(args.name)
+
+    def forget_who_may_see_it() -> None:
+        settings = Settings.from_env()
+        if settings.accounts:
+            from .accounts import Accounts
+            accounts = Accounts(settings.db_url, settings.signup_code)
+            accounts.forget_access(owner, name)
+            accounts.close()
+
     if args.action == "create":
         hosted.create(owner, name)
+        forget_who_may_see_it()
         out(f"Created {owner}/{name}  ->  {base}/{owner}/{name}")
         out("In the project folder:")
         out(f"  hunt remote add origin {base}/{owner}/{name}")
@@ -488,5 +469,6 @@ def cmd_host(args) -> int:
     if not args.yes:
         raise GitError(f"this deletes {owner}/{name} and all its history from the server. Run again with --yes to do it")
     hosted.delete(owner, name)
+    forget_who_may_see_it()
     out(f"Deleted {owner}/{name}")
     return 0

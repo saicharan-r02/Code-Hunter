@@ -1,5 +1,3 @@
-"""Repository: ties together objects, refs, the index and the working tree."""
-
 from __future__ import annotations
 
 import os
@@ -23,8 +21,7 @@ from .util import format_tz, local_tz_offset
 DEFAULT_BRANCH = "main"
 ZERO = "0" * 40
 
-# The reflog message used when a caller doesn't give a better one; main() sets it to the
-# command being run ("commit", "merge", ...), so every ref move is explained in <repo folder>/logs.
+# Default reflog message; the command sets this before moving refs.
 _ACTION = ["update"]
 
 
@@ -44,20 +41,12 @@ def check_ref_name(name: str) -> None:
 _INVISIBLE = re.compile("[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]")
 
 
-# hunt keeps its repository (objects, refs, index, config) in its own folder, ".hunt". It never reads, writes or lists
-# a ".git" folder, so a project that Git (or anything else) manages keeps that folder exactly as it was. The
-# format inside the folder is Git's, which is why real git can still be pointed at it (git --git-dir=.hunt).
-# ".git" is accepted only through CODEHUNTER_REPO_DIR=.git, which is for the CodeCrafters tester and the old tests.
+# Keep hunt data in .hunt; .git is used only in compatibility mode.
 DEFAULT_REPO_DIR = ".hunt"
 REPO_DIR_CHOICES = (".hunt", ".git")
 
 
 def repo_dirname() -> str:
-    """The name of the folder that holds a repository: ".hunt", always.
-
-    The only other value is ".git", and it exists for one reason: the CodeCrafters tester (and the old tests that
-    compare hunt with real git) look for a ".git" folder, so `your_program.sh` and those tests set
-    CODEHUNTER_REPO_DIR=.git. Nobody has to set it, and hunt never picks ".git" by itself. Read at call time."""
     name = os.environ.get("CODEHUNTER_REPO_DIR", "").strip()
     if name:
         if name not in REPO_DIR_CHOICES:
@@ -67,18 +56,15 @@ def repo_dirname() -> str:
 
 
 def is_dotgit(part: str) -> bool:
-    """True for a repository folder name however a file system may spell it: ".git" or ".hunt" in any case, with
-    trailing dots/spaces (Windows drops them), the 8.3 short names ``git~1`` and ``hunt~1``, a ``:stream`` suffix,
-    or invisible characters (macOS ignores them). Neither folder is ever added, reviewed or checked out."""
     name = _INVISIBLE.sub("", part).split(":", 1)[0].rstrip(" .").lower()
     return name in (".git", ".hunt", "git~1", "hunt~1")
 
 
 def validate_path(path: str) -> None:
-    """Reject tree entry paths that could escape the work tree or touch .git."""
+    # Reject traversal and repository-metadata paths.
     for part in path.split("/"):
         unsafe = part in ("", ".", "..") or is_dotgit(part) or "\0" in part
-        if os.sep == "\\" and "\\" in part:   # backslash is a separator on Windows
+        if os.sep == "\\" and "\\" in part:   # Backslash is a path separator on Windows.
             unsafe = True
         if unsafe:
             raise GitError(f"refusing to check out unsafe path '{path}'")
@@ -87,17 +73,15 @@ def validate_path(path: str) -> None:
 class Repository:
     def __init__(self, work_tree: str):
         self.work_tree = os.path.abspath(work_tree)
-        self.git_dir = os.path.join(self.work_tree, repo_dirname())   # the attribute keeps its old name: it is the repository folder
+        self.git_dir = os.path.join(self.work_tree, repo_dirname())
         self.objects = ObjectStore(self.git_dir)
         self._packed_refs: dict[str, str] | None = None
         self._config: Config | None = None
         self._ignore: Ignore | None = None
         self._mode_cache: dict[str, int] | None = None
 
-    # ------------------------------------------------------------ creation
     @classmethod
     def init(cls, path: str = ".", branch: str = DEFAULT_BRANCH) -> tuple["Repository", bool]:
-        """Create the repository skeleton. Returns (repo, newly_created)."""
         repo = cls(path)
         existed = os.path.isdir(os.path.join(repo.git_dir, "objects"))
         for sub in ("objects", "refs/heads", "refs/tags"):
@@ -109,7 +93,7 @@ class Repository:
         config = os.path.join(repo.git_dir, "config")
         if not os.path.exists(config):
             with open(config, "w", newline="\n") as f:
-                posix = os.name != "nt"          # Windows has no executable bit and usually no symlinks
+                posix = os.name != "nt"          # Windows lacks reliable executable-bit and symlink support.
                 f.write("[core]\n\trepositoryformatversion = 0\n"
                         f"\tfilemode = {'true' if posix else 'false'}\n\tbare = false\n\tlogallrefupdates = true\n"
                         + ("" if posix else "\tsymlinks = false\n"))
@@ -117,7 +101,6 @@ class Repository:
 
     @classmethod
     def discover(cls, start: str = ".") -> "Repository":
-        """Find the repository containing ``start`` by walking up to a .hunt folder."""
         cur = os.path.abspath(start)
         foreign = None
         while True:
@@ -125,7 +108,7 @@ class Repository:
             if os.path.isdir(os.path.join(cur, name)):
                 return cls(cur)
             if foreign is None and name != ".git" and os.path.isdir(os.path.join(cur, ".git")):
-                foreign = cur                 # remembered only to give a better message; never opened
+                foreign = cur                 # Report foreign metadata without opening it.
             parent = os.path.dirname(cur)
             if parent == cur:
                 msg = f"not a hunt repository (or any of the parent directories). Start one here with: hunt init"
@@ -138,7 +121,6 @@ class Repository:
                 raise GitError(msg)
             cur = parent
 
-    # -------------------------------------------------------------- config
     @property
     def config(self) -> Config:
         if self._config is None:
@@ -150,12 +132,10 @@ class Repository:
 
     @property
     def filemode(self) -> bool:
-        """core.filemode: can the executable bit of a file be trusted? (False on Windows.)"""
         return self._flag("core.filemode")
 
     @property
     def symlinks(self) -> bool:
-        """core.symlinks: can real symbolic links be created? (Usually False on Windows.)"""
         return self._flag("core.symlinks")
 
     @property
@@ -164,7 +144,6 @@ class Repository:
             self._ignore = Ignore(self.work_tree)
         return self._ignore
 
-    # ---------------------------------------------------------------- refs
     def _read_packed_refs(self) -> dict[str, str]:
         if self._packed_refs is None:
             refs: dict[str, str] = {}
@@ -181,17 +160,30 @@ class Repository:
             self._packed_refs = refs
         return self._packed_refs
 
+    @staticmethod
+    def safe_ref_name(name: str) -> bool:
+        # Ref names must not traverse outside the repository.
+        if not name or any(c in name for c in "\\:\0"):
+            return False
+        return not any(part == "" or part.startswith(".") or part.endswith((".", " ")) for part in name.split("/"))
+
+    def _require_safe(self, name: str) -> None:
+        if not self.safe_ref_name(name):
+            raise GitError(f"'{name}' is not a valid ref name")
+
     def read_ref(self, name: str, _depth: int = 0) -> str | None:
-        """Resolve a ref (following symbolic refs) to a sha, or None."""
         if _depth > 8:
             raise GitError(f"symbolic ref loop at '{name}'")
+        if not self.safe_ref_name(name):
+            return None
         path = os.path.join(self.git_dir, name)
         if os.path.isfile(path):
-            with open(path) as f:
-                content = f.read().strip()
+            with open(path, encoding="utf-8", errors="replace") as f:
+                content = f.read(4096).strip()
             if content.startswith("ref: "):
                 return self.read_ref(content[5:].strip(), _depth + 1)
-            return content or None
+            first = content.split()[0] if content else ""
+            return first if is_sha(first) else None          # Never expose arbitrary file contents as a ref.
         return self._read_packed_refs().get(name)
 
     def list_refs(self, prefix: str = "refs/") -> dict[str, str]:
@@ -212,6 +204,7 @@ class Repository:
         if name != "HEAD":
             check_ref_name(name)
         old = self.read_ref(name) or ZERO
+        self._require_safe(name)
         path = os.path.join(self.git_dir, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp_ref_")
@@ -221,9 +214,7 @@ class Repository:
         explain(f"ref {name} now points at {sha[:7]} (a ref is just a file holding a commit id)")
         self._log_ref_move(name, old, sha, msg)
 
-    # -------------------------------------------------------------- reflog
     def _log_ref_move(self, name: str, old: str, new: str, msg: str | None) -> None:
-        """Record a ref move in the repository's logs folder, in git's own format (so real git can read it)."""
         msg = msg or _ACTION[0]
         if name == "HEAD":
             targets = ["HEAD"]
@@ -232,11 +223,12 @@ class Repository:
         elif name.startswith(("refs/heads/", "refs/remotes/")):
             targets = [name] + (["HEAD"] if name == self.head_ref() else [])
         else:
-            return                                        # tags etc. have no reflog
+            return
         for target in targets:
             self.append_reflog(target, old, new, msg)
 
     def append_reflog(self, name: str, old: str, new: str, msg: str) -> None:
+        self._require_safe(name)
         path = os.path.join(self.git_dir, "logs", name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         line = f"{old or ZERO} {new} {self.identity('committer')}\t{' '.join(msg.split())}\n"
@@ -245,11 +237,11 @@ class Repository:
         explain(f"reflog: appended to {os.path.basename(self.git_dir)}/logs/{name} ({msg})")
 
     def log_head_move(self, old: str | None, new: str, msg: str) -> None:
-        """For moves of HEAD itself that don't change a branch (checkout/switch)."""
         self.append_reflog("HEAD", old or ZERO, new, msg)
 
     def read_reflog(self, name: str) -> list[tuple[str, str, str, str]]:
-        """[(old, new, who-and-when, message)], oldest first. Empty if there is no log."""
+        if not self.safe_ref_name(name):
+            return []
         try:
             with open(os.path.join(self.git_dir, "logs", name), "rb") as f:
                 raw = f.read().decode("utf-8", "surrogateescape")
@@ -264,15 +256,15 @@ class Repository:
         return rows
 
     def reflog_name(self, rev: str) -> str:
-        """Full ref name whose log ``rev`` refers to (HEAD, a branch, a remote branch)."""
         if rev in ("", "@", "HEAD"):
             return "HEAD"
         for cand in (rev, f"refs/{rev}", f"refs/heads/{rev}", f"refs/remotes/{rev}"):
-            if os.path.exists(os.path.join(self.git_dir, "logs", cand)) or self.read_ref(cand):
+            if self.safe_ref_name(cand) and (os.path.exists(os.path.join(self.git_dir, "logs", cand)) or self.read_ref(cand)):
                 return cand
         raise GitError(f"ambiguous argument '{rev}': unknown revision or path")
 
     def write_symbolic_ref(self, name: str, target: str) -> None:
+        self._require_safe(name)
         path = os.path.join(self.git_dir, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", newline="\n") as f:
@@ -280,6 +272,7 @@ class Repository:
         explain(f"{name} is now a symbolic ref -> {target}")
 
     def delete_ref(self, name: str) -> None:
+        self._require_safe(name)
         path = os.path.join(self.git_dir, name)
         if os.path.exists(path):
             os.unlink(path)
@@ -294,9 +287,7 @@ class Repository:
             with open(os.path.join(self.git_dir, "packed-refs"), "w", newline="\n") as f:
                 f.writelines(lines)
 
-    # ---------------------------------------------------------------- HEAD
     def head_ref(self) -> str | None:
-        """The ref HEAD points at (e.g. 'refs/heads/main'), or None if detached."""
         try:
             with open(os.path.join(self.git_dir, "HEAD")) as f:
                 content = f.read().strip()
@@ -318,7 +309,6 @@ class Repository:
         return None
 
     def set_head_to(self, sha: str, msg: str | None = None) -> None:
-        """Advance whatever HEAD points at (the branch, or HEAD itself if detached)."""
         ref = self.head_ref()
         if ref is not None:
             self.update_ref(ref, sha, msg)
@@ -328,9 +318,7 @@ class Repository:
                 f.write(sha + "\n")
             self._log_ref_move("HEAD", old or ZERO, sha, msg)
 
-    # ------------------------------------------------------ revision lookup
     def peel(self, sha: str, want: str = "commit") -> str:
-        """Follow annotated tags (and commit -> tree) until the wanted type."""
         for _ in range(16):
             kind, data = self.objects.read(sha)
             if kind == want:
@@ -345,7 +333,7 @@ class Repository:
 
     def _resolve_base(self, name: str, original: str) -> str:
         at = re.fullmatch(r"(.*)@\{(\d+)\}", name)
-        if at:                                            # <ref>@{n}: where the ref was n moves ago
+        if at:
             log_name = self.reflog_name(at.group(1))
             rows = self.read_reflog(log_name)
             n = int(at.group(2))
@@ -376,14 +364,8 @@ class Repository:
     _SUFFIX = re.compile(r"\^\{(\w*)\}|\^(\d*)|~(\d*)")
 
     def resolve(self, rev: str) -> str:
-        """Resolve a revision expression to an object id.
-
-        Supports names (HEAD, branches, tags), (short) ids, the suffixes ``^``, ``^N``,
-        ``~N``, ``^{commit}``, ``^{tree}``, ``^{blob}``, ``^{tag}`` and ``^{}`` (peel tags),
-        and ``<rev>:<path>`` for the object at a path inside that revision's tree.
-        """
         colon = rev.find(":")
-        if colon > 0:                                  # <rev>:<path>  (refs can't contain ':')
+        if colon > 0:
             base_rev, path = rev[:colon], rev[colon + 1:]
             sha = self.resolve_tree(base_rev)
             for part in (p for p in path.split("/") if p):
@@ -401,9 +383,9 @@ class Repository:
             if not tok:
                 raise GitError(f"ambiguous argument '{rev}': unknown revision or path")
             pos = tok.end()
-            if tok.group(1) is not None:                         # ^{type}
+            if tok.group(1) is not None:
                 sha = self._peel_to(sha, tok.group(1), rev)
-            elif tok.group(3) is not None:                       # ~N : N-th first-parent ancestor
+            elif tok.group(3) is not None:
                 commit_sha = self.peel(sha, "commit")
                 for _ in range(int(tok.group(3) or 1)):
                     parents = self.read_commit(commit_sha).parents
@@ -411,7 +393,7 @@ class Repository:
                         raise GitError(f"'{rev}': no such ancestor")
                     commit_sha = parents[0]
                 sha = commit_sha
-            else:                                                # ^N : N-th parent (^0 = itself)
+            else:
                 n = int(tok.group(2) or 1)
                 commit_sha = self.peel(sha, "commit")
                 if n == 0:
@@ -424,7 +406,6 @@ class Repository:
         return sha
 
     def _peel_to(self, sha: str, kind: str, rev: str) -> str:
-        """Implement ``<rev>^{kind}``: '' peels tags only; otherwise reach that object type."""
         if kind in ("commit", "tree"):
             return self.peel(sha, kind)
         for _ in range(16):
@@ -445,7 +426,6 @@ class Repository:
         kind, _ = self.objects.read(sha)
         return sha if kind == "tree" else self.peel(sha, "tree")
 
-    # -------------------------------------------------------- object access
     def read_commit(self, sha: str) -> Commit:
         kind, data = self.objects.read(sha)
         if kind != "commit":
@@ -459,7 +439,6 @@ class Repository:
         return parse_tree(data)
 
     def flatten_tree(self, tree_sha: str, prefix: str = "") -> dict[str, tuple[str, str]]:
-        """Expand a tree into {path: (mode, sha)} for every non-tree entry."""
         flat: dict[str, tuple[str, str]] = {}
         for e in self.read_tree(tree_sha):
             path = prefix + e.name
@@ -474,7 +453,6 @@ class Repository:
         return self.flatten_tree(self.read_commit(sha).tree) if sha else {}
 
     def write_tree_from_flat(self, flat: dict[str, tuple[str, str]]) -> str:
-        """Build (and store) nested tree objects from a flat path map."""
         root: dict = {}
         for path, (mode, sha) in flat.items():
             node = root
@@ -495,7 +473,6 @@ class Repository:
         return write(root)
 
     def write_tree_from_directory(self, directory: str | None = None) -> str:
-        """Snapshot a directory as a tree, ignoring the repository folders .hunt and .git (CodeCrafters' write-tree)."""
         directory = directory or self.work_tree
         entries = []
         for name in sorted(os.listdir(directory)):
@@ -505,7 +482,7 @@ class Repository:
             st = os.lstat(full)
             if stat.S_ISDIR(st.st_mode):
                 sub = self.write_tree_from_directory(full)
-                if sub == EMPTY_TREE:   # git cannot store empty directories
+                if sub == EMPTY_TREE:
                     continue
                 entries.append(TreeEntry("40000", name, sub))
             else:
@@ -514,15 +491,12 @@ class Repository:
                                          self.objects.write("blob", data)))
         return self.objects.write("tree", serialize_tree(entries))
 
-    # ------------------------------------------------------------- identity
     def identity_is_default(self) -> bool:
-        """True when nobody has said who the author is (no GIT_AUTHOR_* variables, no user.name/user.email)."""
         env = os.environ
         return not ((env.get("GIT_AUTHOR_NAME") or self.config.get("user.name"))
                     and (env.get("GIT_AUTHOR_EMAIL") or self.config.get("user.email")))
 
     def identity(self, role: str) -> str:
-        """'Name <email> timestamp tz' for 'author' or 'committer'."""
         env = os.environ
         r = role.upper()
         name = env.get(f"GIT_{r}_NAME") or self.config.get("user.name") or "CodeHunter User"
@@ -542,7 +516,6 @@ class Repository:
                         self.identity("committer"), message)
         return self.objects.write("commit", serialize_commit(commit))
 
-    # ---------------------------------------------------------------- index
     @property
     def index_path(self) -> str:
         return os.path.join(self.git_dir, "index")
@@ -556,10 +529,7 @@ class Repository:
         self._mode_cache = None
 
     def _forget_stale_stats(self, index: Index, window: int = 60) -> None:
-        """Drop the remembered file times of an entry whose file has been rewritten since (restore --source, stash pop).
-
-        Real git compares whole seconds: rewritten in the same second, with the same size, such a file would look
-        unchanged to it. Only files noted in the last ``window`` seconds can be mistaken like that."""
+        # Recheck recent files to avoid same-size, same-second false-clean results.
         recent = time.time() - window
         for path, e in list(index.entries.items()):
             if e.mtime_s < recent:
@@ -580,23 +550,18 @@ class Repository:
         return self._mode_cache.get(rel)
 
     def worktree_mode(self, rel: str, st: os.stat_result) -> int:
-        """The mode git would record for a working-tree file.
-
-        Normally that is read from the file. Where the file system cannot tell (core.filemode=false or
-        core.symlinks=false, i.e. Windows) a tracked file simply keeps the mode it already has in the
-        index, and a new file is a plain 100644 file - exactly what git does."""
         if stat.S_ISLNK(st.st_mode):
             return 0o120000
         if self.filemode and self.symlinks:
             return mode_from_stat(st)
+        # Use the index when this filesystem cannot report the mode.
         known = self._indexed_mode(rel)
-        if known == 0o120000 and not self.symlinks:       # a link stored as a plain file holding its target
+        if known == 0o120000 and not self.symlinks:
             return known
         if not self.filemode:
             return known if known in (0o100644, 0o100755) else 0o100644
         return mode_from_stat(st)
 
-    # ---------------------------------------------------------- working tree
     def abs_path(self, rel: str) -> str:
         return os.path.join(self.work_tree, rel)
 
@@ -606,11 +571,10 @@ class Repository:
         mode = self.worktree_mode(rel, st)
         if mode == 0o120000 and stat.S_ISLNK(st.st_mode):
             return mode, os.fsencode(os.readlink(full))
-        with open(full, "rb") as f:                      # includes a link kept as a plain file
+        with open(full, "rb") as f:
             return mode, f.read()
 
     def entry_for_file(self, rel: str) -> IndexEntry:
-        """Hash a working-tree file into the object store; return its index entry."""
         full = self.abs_path(rel)
         st = os.lstat(full)
         mode, data = self._read_worktree_blob(full, st, rel)
@@ -618,7 +582,6 @@ class Repository:
         return IndexEntry.from_stat(rel, sha, mode, st)
 
     def file_state(self, entry: IndexEntry, index_mtime_ns: int = 0) -> str:
-        """Compare a tracked file with its index entry: 'ok', 'modified' or 'deleted'."""
         full = self.abs_path(entry.path)
         try:
             st = os.lstat(full)
@@ -629,8 +592,7 @@ class Repository:
         mode = self.worktree_mode(entry.path, st)
         if mode != entry.mode:
             return "modified"
-        # Fast path: same size and mtime means unchanged - unless the file was
-        # written in the same instant the index was (the "racily clean" case).
+        # Hash files with matching size and mtime if they may be racily clean.
         if (st.st_size == entry.size and st.st_mtime_ns == entry.mtime_total_ns
                 and (not index_mtime_ns or st.st_mtime_ns < index_mtime_ns)):
             return "ok"
@@ -639,8 +601,6 @@ class Repository:
 
     def walk_untracked(self, index: Index, rel_dir: str = "",
                        collapse: bool = True) -> Iterator[str]:
-        """Yield untracked, non-ignored paths. Directories get a trailing '/'
-        when ``collapse`` is set (like ``git status``); otherwise files only."""
         tracked_dirs = index.tracked_dirs()
         yield from self._walk(index, tracked_dirs, rel_dir, collapse)
 
@@ -669,11 +629,10 @@ class Repository:
             elif rel not in index.entries and rel not in index.conflicts:
                 yield rel
 
-    # ------------------------------------------------------ checkout engine
     def _safe_target(self, rel: str) -> str:
-        """Full path for ``rel``, refusing to write through symlinked directories."""
         validate_path(rel)
         cur = self.work_tree
+        # Refuse checkout writes through symlinked directories.
         for part in rel.split("/")[:-1]:
             cur = os.path.join(cur, part)
             if os.path.islink(cur):
@@ -691,7 +650,7 @@ class Repository:
 
     def write_worktree_file(self, rel: str, mode: str, sha: str) -> None:
         target = self._safe_target(rel)
-        if mode == "160000":            # submodule: just make the directory
+        if mode == "160000":
             os.makedirs(target, exist_ok=True)
             return
         kind, data = self.objects.read(sha)
@@ -708,9 +667,9 @@ class Repository:
                 try:
                     os.symlink(os.fsdecode(data), target)
                     return
-                except (OSError, NotImplementedError):    # e.g. Windows without the privilege: fall back
+                except (OSError, NotImplementedError):    # Fall back when Windows cannot create symlinks.
                     pass
-            with open(target, "wb") as f:                 # a plain file holding the link's target path
+            with open(target, "wb") as f:                 # Store the link target when symlinks are unavailable.
                 f.write(data)
         else:
             with open(target, "wb") as f:
@@ -720,13 +679,6 @@ class Repository:
     def apply_tree(self, old: dict[str, tuple[str, str]],
                    new: dict[str, tuple[str, str]], index: Index,
                    force: bool = False) -> None:
-        """Make the working tree and index match ``new``, given the state ``old``.
-
-        Paths whose entry is identical in ``old`` and ``new`` are left alone, so
-        local edits (and deletions) to them survive a branch switch exactly as in
-        real git.  ``force=True`` (used by ``reset --hard``) rewrites any path
-        whose file or index entry has drifted from ``new``.
-        """
         for path in sorted(old.keys() - new.keys()):
             full = self.abs_path(path)
             if os.path.lexists(full) and not os.path.isdir(full):
@@ -738,7 +690,7 @@ class Repository:
         for path, (mode, sha) in sorted(new.items()):
             if old.get(path) == (mode, sha):
                 if not force:
-                    continue                  # untouched by this switch: keep local state
+                    continue                  # Preserve local edits on unchanged paths.
                 entry = index.entries.get(path)
                 if entry is not None and entry.sha == sha and \
                         self.file_state(entry, index.mtime_ns) == "ok":

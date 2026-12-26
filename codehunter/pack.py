@@ -1,10 +1,3 @@
-"""Packfile support: reading ``.pack``/``.idx`` pairs and unpacking streams.
-
-A pack is ``PACK`` + version + object count, then that many entries, then a
-SHA-1 trailer. Each entry starts with a variable-length header holding the
-type and *uncompressed* size, followed by a zlib stream. Delta entries
-(OFS_DELTA / REF_DELTA) store instructions that rebuild an object from a base.
-"""
 
 from __future__ import annotations
 
@@ -26,17 +19,9 @@ TYPE_NAMES = {COMMIT: "commit", TREE: "tree", BLOB: "blob", TAG: "tag"}
 _CHUNK = 16384
 
 
-# ----------------------------------------------------------------- primitives
 
 
 def inflate_at(buf, pos: int, expected_size: int) -> tuple[bytes, int]:
-    """Inflate one zlib stream starting at ``pos``.
-
-    Returns (data, end_position). The compressed length is not stored in the
-    pack, so we feed small chunks until zlib reports the end of the stream.
-    Chunking keeps this linear; ``unused_data`` would otherwise copy the whole
-    remainder of the pack for every object.
-    """
     d = zlib.decompressobj()
     parts = []
     cur = pos
@@ -54,12 +39,6 @@ def inflate_at(buf, pos: int, expected_size: int) -> tuple[bytes, int]:
 
 
 def parse_entry(buf, pos: int):
-    """Parse one pack entry.
-
-    Returns ``(type, base, data, end)`` where ``base`` is None for plain
-    objects, ``('ofs', absolute_offset)`` or ``('ref', hex_sha)`` for deltas,
-    and ``data`` is the inflated payload (object content or delta program).
-    """
     start = pos
     try:
         c = buf[pos]
@@ -81,7 +60,7 @@ def parse_entry(buf, pos: int):
             while c & 0x80:
                 c = buf[pos]
                 pos += 1
-                offset = ((offset + 1) << 7) | (c & 0x7F)  # the "+1" avoids redundant encodings
+                offset = ((offset + 1) << 7) | (c & 0x7F)
             base = ("ofs", start - offset)
         elif kind == REF_DELTA:
             base = ("ref", bytes(buf[pos:pos + 20]).hex())
@@ -107,12 +86,6 @@ def _delta_varint(delta: bytes, pos: int) -> tuple[int, int]:
 
 
 def apply_delta(base: bytes, delta: bytes) -> bytes:
-    """Rebuild an object from ``base`` and a delta program.
-
-    The delta is two sizes followed by instructions: a byte with the high bit
-    set copies a range from the base (low bits say which offset/size bytes
-    follow); otherwise the byte is a length of literal data to insert.
-    """
     try:
         base_size, pos = _delta_varint(delta, 0)
         result_size, pos = _delta_varint(delta, pos)
@@ -150,12 +123,9 @@ def apply_delta(base: bytes, delta: bytes) -> bytes:
     return bytes(out)
 
 
-# ------------------------------------------------------------ reading a pack
 
 
 class PackFile:
-    """A ``pack-*.pack`` file with its version-2 ``.idx`` lookup table."""
-
     def __init__(self, idx_path: str):
         self.idx_path = idx_path
         self.pack_path = idx_path[:-4] + ".pack"
@@ -201,7 +171,7 @@ class PackFile:
         if i is None:
             return None
         (off,) = struct.unpack(">I", self.idx[self._off_base + 4 * i:self._off_base + 4 * i + 4])
-        if off & 0x80000000:  # index into the 64-bit offset table
+        if off & 0x80000000:
             j = off & 0x7FFFFFFF
             (off,) = struct.unpack(">Q", self.idx[self._big_base + 8 * j:self._big_base + 8 * j + 8])
         return off
@@ -232,7 +202,7 @@ class PackFile:
             deltas.append(data)
             if base[0] == "ofs":
                 offset = base[1]
-            else:  # REF_DELTA: base may live anywhere in the repository
+            else:  # REF_DELTA bases may be outside this pack.
                 name, result = store.read(base[1])
                 break
         for delta in reversed(deltas):
@@ -240,16 +210,9 @@ class PackFile:
         return name, result
 
 
-# ---------------------------------------------------- unpacking a pack stream
 
 
 def unpack_objects(pack: bytes, store: "ObjectStore") -> int:
-    """Verify a packfile and write every object into ``store`` as loose objects.
-
-    Used by ``clone``. (Real git keeps the pack and generates an index; writing
-    loose objects is simpler and keeps every object individually inspectable.)
-    Returns the number of objects written.
-    """
     if len(pack) < 32 or pack[:4] != b"PACK":
         raise GitError("invalid packfile: bad signature")
     version, count = struct.unpack(">II", pack[4:12])
@@ -258,7 +221,6 @@ def unpack_objects(pack: bytes, store: "ObjectStore") -> int:
     if hashlib.sha1(pack[:-20]).digest() != pack[-20:]:
         raise GitError("packfile checksum mismatch")
 
-    # Pass 1: parse all entries, remembering where each one starts.
     entries: dict[int, tuple] = {}
     order: list[int] = []
     pos = 12
@@ -270,14 +232,13 @@ def unpack_objects(pack: bytes, store: "ObjectStore") -> int:
     if pos != len(pack) - 20:
         raise GitError("packfile has trailing garbage")
 
-    resolved: dict[int, tuple[str, bytes]] = {}  # offset -> (type, content)
+    resolved: dict[int, tuple[str, bytes]] = {}
     by_sha: dict[str, tuple[str, bytes]] = {}
 
     def finish(offset: int, name: str, content: bytes) -> None:
         resolved[offset] = (name, content)
         by_sha[store.write(name, content)] = (name, content)
 
-    # Pass 2: undeltified objects.
     pending = []
     for offset in order:
         kind, base, data = entries[offset]
@@ -286,9 +247,7 @@ def unpack_objects(pack: bytes, store: "ObjectStore") -> int:
         else:
             pending.append(offset)
 
-    # Pass 3: deltas. OFS bases always sit earlier in the pack, but a REF_DELTA
-    # base can come later (or already live in the repository, for thin packs),
-    # so keep sweeping until nothing more can be resolved.
+    # REF_DELTA bases can follow their dependents or come from a thin pack's repository.
     while pending:
         still = []
         for offset in pending:
@@ -314,12 +273,6 @@ _PACK_TYPE_CODES = {"commit": 1, "tree": 2, "blob": 3, "tag": 4}
 
 
 def write_pack(objects: "list[tuple[str, bytes]]") -> bytes:
-    """Build a version-2 packfile from (type, data) pairs (no deltas: simple and always valid).
-
-    Layout: "PACK", version, object count; then per object a variable-length header
-    (3 type bits + size, 4 bits in the first byte then 7 per continuation byte) followed
-    by the zlib-compressed content; finally the SHA-1 of everything before it.
-    """
     out = bytearray(b"PACK" + struct.pack(">II", 2, len(objects)))
     for kind, data in objects:
         size = len(data)

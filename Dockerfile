@@ -1,10 +1,10 @@
-# CodeHunter in one image. The same image runs the dashboard/API ("serve") and the workers ("worker").
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    CODEHUNTER_HOME=/data
+    CODEHUNTER_HOME=/data \
+    CODEHUNTER_SHARED_DIR=/repos
 
 WORKDIR /opt/codehunter
 COPY pyproject.toml README.md LICENSE ./

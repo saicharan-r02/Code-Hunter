@@ -1,4 +1,3 @@
-"""remote / fetch / pull against git's own http-backend."""
 
 import os
 import re
@@ -14,7 +13,7 @@ class SyncFixture(GitTestCase):
         self.srv_root = self.new_dir("srv")
         self.bare = os.path.join(self.srv_root, "origin.git")
         self.git("init", "-q", "--bare", "-b", "main", self.bare, cwd=self.srv_root)
-        # a second developer working with real git, pushing straight to the bare repo
+        # Use a real Git clone as the remote-side developer.
         self.dev = self.real_repo("dev")
         self.git("remote", "add", "origin", self.bare, cwd=self.dev)
         text = "".join(f"line {i}: filler text so the first pack is large\n" for i in range(2000))
@@ -59,15 +58,12 @@ class FetchTests(SyncFixture):
                                  self.git_out("rev-parse", ref.replace("heads", "remotes/origin") if "heads" in ref else ref,
                                               cwd=mine), ref)
             self.assertFsckClean(mine)
-            # the working branch is untouched until we merge
             self.assertEqual(self.git_out("rev-list", "--count", "HEAD", cwd=mine).strip(), "1")
             self.assertIn("behind 'origin/main' by 1 commit", self.pg_out("status", cwd=mine))
-            # nothing new -> silent no-op
             again = self.pg("fetch", cwd=mine)
             self.assertEqual(again.stderr.decode(), "")
 
     def test_fetch_is_incremental(self):
-        """The second fetch must not re-download the repository: we send 'have' lines."""
         with GitHTTPServer(self.srv_root, self.env) as srv:
             dest = os.path.join(self.tmp, "mine")
             first = self.pg("--explain", "clone", f"{srv.url}/origin.git", dest, cwd=self.tmp)
@@ -89,7 +85,6 @@ class FetchTests(SyncFixture):
             self.pg("fetch", "--prune", cwd=mine)
             self.assertNotIn("origin/doomed", self.pg_out("branch", "-r", cwd=mine))
 
-            # remote management, readable by real git
             self.assertEqual(self.pg_out("remote", cwd=mine), "origin\n")
             self.pg("remote", "add", "backup", "https://example.com/x.git", cwd=mine)
             self.assertEqual(self.pg_out("remote", "-v", cwd=mine), self.git_out("remote", "-v", cwd=mine))
@@ -202,9 +197,8 @@ class CredentialTests(SyncFixture):
             self.pg("clone", f"http://alice:s3cret@{srv.url[7:]}/origin.git", dest, cwd=self.tmp)
             self.assertEqual(self.git_out("config", "remote.origin.url", cwd=dest).strip(), f"{srv.url}/origin.git")
             self.assertNotIn("s3cret", self.slurp(os.path.join(dest, ".git", "config")))
-            # later fetches need the credentials again (we never saved them) ...
+            # Credentials are not persisted; later fetches need the token environment variable.
             self.assertNotEqual(self.pg("fetch", cwd=dest, check=False).returncode, 0)
-            # ... which a token in the environment supplies
             self.env["CODEHUNTER_TOKEN"] = "s3cret"
             self.env["CODEHUNTER_USERNAME_HINT"] = "unused"
             srv.require_auth = ("codehunter", "s3cret")

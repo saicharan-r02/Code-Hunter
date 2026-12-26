@@ -1,4 +1,3 @@
-"""push, verified from the *server's* point of view with real git."""
 
 import os
 import re
@@ -31,7 +30,7 @@ class PushTests(SyncFixture):
             self.assertEqual(self.git_out("log", "--format=%s", "main", cwd=self.bare),
                              "second local\nfirst local\ninitial\n")
             self.assertIn("up to date with 'origin/main'", self.git_out("status", cwd=mine))
-            # a brand-new real-git clone of the server sees exactly our tree
+            # Verify a fresh Git clone sees the pushed tree.
             check = os.path.join(self.tmp, "verify")
             self.git("clone", "-q", f"{srv.url}/origin.git", check, cwd=self.tmp)
             self.assertEqual(self.slurp(os.path.join(check, "sub/dir/deep.txt")), "deep\n")
@@ -58,7 +57,7 @@ class PushTests(SyncFixture):
                              self.git_out("rev-parse", "HEAD", cwd=mine))
             self.assertEqual(self.git_out("config", "branch.feature.merge", cwd=mine).strip(), "refs/heads/feature")
             self.assertRemoteHealthy()
-            # a teammate adds a commit on that branch; plain `pull` follows the upstream we set
+            # Verify pull follows the configured upstream.
             self.git("fetch", "-q", "origin", cwd=self.dev)
             self.git("checkout", "-q", "-b", "feature", "origin/feature", cwd=self.dev)
             self.dev_commit("more.txt", "m\n", "teammate", branch="feature")
@@ -193,7 +192,6 @@ class PushTests(SyncFixture):
             self.assertNotIn("s3cret", self.pg("push", cwd=mine).stderr.decode())   # password never echoed
 
     def test_written_packs_are_valid_for_git_itself(self):
-        """write_pack output must be accepted by `git index-pack --strict`, independent of any server."""
         import subprocess
         from codehunter.pack import write_pack
         work = self.real_repo("w")

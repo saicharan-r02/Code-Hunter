@@ -1,4 +1,3 @@
-"""Day-to-day workflow commands: restore, reset, rm, switch, merge and config."""
 
 from __future__ import annotations
 
@@ -27,13 +26,8 @@ def _matcher(prefixes: list[str]):
     return lambda p: any(x == "" or p == x or p.startswith(x + "/") for x in prefixes)
 
 
-# ------------------------------------------------------------------ restore
 def restore_paths(repo: Repository, paths: list[str], source: str | None,
                   staged: bool, worktree: bool) -> None:
-    """Copy ``paths`` from a source into the index and/or working tree.
-
-    source=None means "the index" for a worktree restore and "HEAD" for a staged one.
-    """
     index = repo.load_index()
     prefixes = rel_paths(repo, paths)
     wanted = _matcher(prefixes)
@@ -45,7 +39,7 @@ def restore_paths(repo: Repository, paths: list[str], source: str | None,
         src = index.flat()
 
     candidates = {p for p in src if wanted(p)}
-    if staged:                                   # paths absent from the source leave the index
+    if staged:
         candidates |= {p for p in list(index.entries) + list(index.conflicts) if wanted(p)}
     for raw, prefix in zip(paths, prefixes):
         pool = candidates | {p for p in index.entries if wanted(p) and _matcher([prefix])(p)}
@@ -72,7 +66,7 @@ def restore_paths(repo: Repository, paths: list[str], source: str | None,
             else:
                 repo.write_worktree_file(p, entry[0], entry[1])
                 cur = index.entries.get(p)
-                if cur and cur.sha == entry[1]:          # refresh stat so status stays fast
+                if cur and cur.sha == entry[1]:          # Refresh cached stats for faster status checks.
                     index.entries[p] = IndexEntry.from_stat(
                         p, entry[1], int(entry[0], 8), os.lstat(repo.abs_path(p)))
     repo.save_index(index)
@@ -87,7 +81,6 @@ def cmd_restore(args) -> int:
     return 0
 
 
-# -------------------------------------------------------------------- reset
 def _clear_merge_state(repo: Repository) -> None:
     for name in ("MERGE_HEAD", "MERGE_MSG", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
         try:
@@ -109,7 +102,7 @@ def cmd_reset(args) -> int:
                 raise
     mode = "hard" if args.hard else "soft" if args.soft else "mixed"
 
-    if items:                                    # reset [<commit>] -- <paths>
+    if items:
         if args.hard or args.soft:
             raise GitError(f"Cannot do {mode} reset with paths.")
         source = (commit or "HEAD") if repo.head_sha() else None
@@ -122,7 +115,7 @@ def cmd_reset(args) -> int:
     if mode == "hard":
         old = index.flat()
         head_flat = repo.head_flat()
-        for p in index.conflicts:                # make sure conflicted files are cleaned up too
+        for p in index.conflicts:
             old.setdefault(p, head_flat.get(p, ("100644", ZERO_SHA)))
         index.conflicts.clear()
         repo.apply_tree(old, new_flat, index, force=True)
@@ -143,7 +136,6 @@ def cmd_reset(args) -> int:
     return 0
 
 
-# ----------------------------------------------------------------------- rm
 def cmd_rm(args) -> int:
     repo = open_repo()
     index = repo.load_index()
@@ -184,7 +176,6 @@ def cmd_rm(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------------- switch
 def cmd_switch(args) -> int:
     repo = open_repo()
     if args.create:
@@ -201,12 +192,11 @@ def cmd_switch(args) -> int:
     return switch_to_target(repo, args.target, quiet=args.quiet)
 
 
-# -------------------------------------------------------------------- merge
 class _Conflict:
     def __init__(self, kind: str, stages: dict[int, tuple[str, str]], content: bytes | None):
-        self.kind = kind            # 'content' | 'modify/delete' | 'add/add' | 'mode'
-        self.stages = stages        # 1=base 2=ours 3=theirs -> (mode, sha)
-        self.content = content      # what to leave in the working tree
+        self.kind = kind
+        self.stages = stages        # Stage 1=base, 2=ours, 3=theirs.
+        self.content = content      # Merged content or conflict markers.
 
 
 def _blob_text(repo: Repository, sha: str | None) -> bytes:
@@ -215,7 +205,6 @@ def _blob_text(repo: Repository, sha: str | None) -> bytes:
 
 def _three_way(repo: Repository, base: dict, ours: dict, theirs: dict,
                our_label: str, their_label: str):
-    """Merge three flattened trees. Returns (clean {path: (mode, sha)}, {path: _Conflict})."""
     clean: dict[str, tuple[str, str]] = {}
     conflicts: dict[str, _Conflict] = {}
     for path in sorted(base.keys() | ours.keys() | theirs.keys()):
@@ -234,7 +223,7 @@ def _three_way(repo: Repository, base: dict, ours: dict, theirs: dict,
             continue
 
         stages = {n: v for n, v in ((1, b), (2, o), (3, t)) if v is not None}
-        if o is None or t is None:                       # deleted on one side, edited on the other
+        if o is None or t is None:
             survivor = o or t
             conflicts[path] = _Conflict("modify/delete", stages, _blob_text(repo, survivor[1]))
             continue
@@ -250,7 +239,7 @@ def _three_way(repo: Repository, base: dict, ours: dict, theirs: dict,
         dec = lambda d: split_lines(d.decode("utf-8", "surrogateescape"))
         lines, bad = merge3(dec(base_data), dec(our_data), dec(their_data), our_label, their_label)
         merged = "".join(lines).encode("utf-8", "surrogateescape")
-        # Modes: if only one side changed the mode, that side wins.
+        # Keep the mode changed by only one side.
         if o[0] == t[0] or (b and t[0] == b[0]):
             mode = o[0]
         elif b and o[0] == b[0]:
@@ -288,11 +277,7 @@ def _describe(repo: Repository, target: str) -> str:
 
 def apply_merge_result(repo: Repository, index, head_flat: dict, clean: dict, conflicts: dict,
                        verb: str) -> None:
-    """Write the outcome of ``_three_way`` into the working tree and index.
-
-    Clean paths are checked out; conflicted paths get their markers in the work tree and
-    stages 1/2/3 in the index.  Refuses first if that would clobber uncommitted work.
-    """
+    # Protect local edits before applying merge results.
     _check_df_conflicts(set(clean) | set(conflicts))
     touched = {p for p in head_flat.keys() | clean.keys() | conflicts.keys()
                if p in conflicts or head_flat.get(p) != clean.get(p)}
@@ -408,7 +393,6 @@ def cmd_merge(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------------- config
 def cmd_config(args) -> int:
     import re as _re
     try:

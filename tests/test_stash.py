@@ -1,4 +1,3 @@
-"""stash, checked against real git in both directions (our stashes are readable by git, and vice versa)."""
 
 import os
 
@@ -14,7 +13,6 @@ class StashTests(Twin):
         self.commit("c.txt", "c\n", "add c")
 
     def make_mess(self):
-        """modified+unstaged, staged edit, staged new file, staged delete, plus an untracked file."""
         self.put("a.txt", "a1\na2 edited\na3\n")                 # unstaged edit
         self.put("c.txt", "c staged\n")
         self.both("add", "c.txt")                                # staged edit

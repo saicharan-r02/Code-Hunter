@@ -1,14 +1,3 @@
-"""CodeHunter's memory: one interface, two databases.
-
-* PostgreSQL + pgvector (``postgresql://...``): embeddings live in a ``vector(N)`` column and similarity search
-  is done by the database (``ORDER BY embedding <=> query``, cosine distance).
-* SQLite (``sqlite:///path``): zero-setup default. Embeddings are stored as float32 blobs and compared in Python.
-
-Everything is keyed by **blob id** (the SHA codehunter computes for file contents): the analysis facts and the
-embedded chunks of a file are stored once per distinct content, so an unchanged file, a renamed file or a file
-that exists in two repositories is never analysed or embedded twice. The ``files`` table says which path holds
-which blob in which repository; that is what incremental indexing diffs against.
-"""
 
 from __future__ import annotations
 
@@ -54,12 +43,10 @@ def _cosine(a, b) -> float:
 
 
 class Db:
-    """A thin wrapper that gives sqlite3 and psycopg the same small surface (one connection per thread)."""
-
     def __init__(self, url: str):
         self.url = url
         self.kind = "sqlite" if url.startswith("sqlite:") else "postgres"
-        self._local = threading.local()
+        self._local = threading.local()                         # Each thread owns its connection.
         self._ph = "?" if self.kind == "sqlite" else "%s"
         if self.kind == "sqlite":
             self.path = url[len("sqlite:///"):]
@@ -118,8 +105,8 @@ class Db:
 
     @contextlib.contextmanager
     def tx(self):
-        """A transaction. SQLite takes the write lock up front (BEGIN IMMEDIATE) so concurrent workers queue."""
         if self.kind == "sqlite":
+            # Acquire SQLite's write lock before the transaction starts.
             self.conn.execute("BEGIN IMMEDIATE")
             try:
                 yield
@@ -139,7 +126,6 @@ class Store:
         self.kind = self.db.kind
         self._init_schema()
 
-    # ----------------------------------------------------------------- setup
     def _init_schema(self) -> None:
         db = self.db
         if self.kind == "postgres":
@@ -159,7 +145,6 @@ class Store:
         self._chunks_table()
 
     def _chunks_table(self, dim: int | None = None) -> bool:
-        """Make sure the chunks table exists (for Postgres its column width must match the embedder)."""
         db = self.db
         if self.kind == "sqlite":
             db.run("CREATE TABLE IF NOT EXISTS chunks(blob TEXT NOT NULL, ord INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,"
@@ -185,19 +170,17 @@ class Store:
         self.db.run("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
     def use_embedder(self, name: str, dim: int) -> bool:
-        """Declare which embedder produced (and will produce) the vectors. If it is a different one from before,
-        the old vectors are meaningless, so they are dropped and every file will be re-embedded. True if reset."""
         current = self.get_meta("embedder")
         reset = current is not None and current != f"{name}/{dim}"
         with self.db.tx():
             if reset:
+                # Existing vectors are invalid for a different embedder or dimension.
                 self.db.run("DROP TABLE IF EXISTS chunks")
                 self.db.run("DELETE FROM blobs")
             self._chunks_table(dim)
             self.set_meta("embedder", f"{name}/{dim}")
         return reset
 
-    # ----------------------------------------------------------------- repositories and files
     def register_repo(self, repo_id: str, path: str, name: str) -> None:
         self.db.run("INSERT INTO repos(id, path, name, created) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET path=excluded.path, name=excluded.name",
                     (repo_id, path, name, time.time()))
@@ -209,7 +192,6 @@ class Store:
         return {r["path"]: r["blob"] for r in self.db.all("SELECT path, blob FROM files WHERE repo=?", (repo,))}
 
     def set_files(self, repo: str, upserts: dict[str, tuple[str, str, int]], removed: list[str] = ()) -> None:
-        """``upserts``: {path: (blob, lang, size)}."""
         with self.db.tx():
             self.db.many("DELETE FROM files WHERE repo=? AND path=?", [(repo, p) for p in removed])
             self.db.many("INSERT INTO files(repo, path, blob, lang, size) VALUES(?,?,?,?,?) "
@@ -219,18 +201,15 @@ class Store:
     def files(self, repo: str) -> list[dict]:
         return self.db.all("SELECT path, blob, lang, size FROM files WHERE repo=? ORDER BY path", (repo,))
 
-    # ----------------------------------------------------------------- per-blob analysis and chunks
     def blob_version(self, blob: str) -> int | None:
-        """The analysis version this blob was processed with, or None if it was never processed."""
         row = self.db.one("SELECT version FROM blobs WHERE blob=?", (blob,))
         return row["version"] if row else None
 
     def current_blobs(self, version: int) -> set[str]:
-        """Blobs that are fully processed (analysed with the current rules and embedded with the current embedder)."""
         return {r["blob"] for r in self.db.all("SELECT blob FROM blobs WHERE version=?", (version,))}
 
     def put_blob(self, blob: str, facts: dict | None, chunks: list, vectors: list, embedder: str, version: int = 0) -> None:
-        """Store one file's facts and embedded chunks (idempotent: concurrent workers may race on the same blob)."""
+        # Replace blob data atomically so concurrent workers can safely retry.
         with self.db.tx():
             self.db.run("DELETE FROM chunks WHERE blob=?", (blob,))
             rows = []
@@ -247,7 +226,6 @@ class Store:
                         (blob, len(chunks), embedder, version))
 
     def put_facts(self, blob: str, facts: dict | None, version: int) -> None:
-        """Replace a blob's analysis (keeping its embeddings). ``facts`` None means "not analysable"."""
         with self.db.tx():
             if facts is not None:
                 self.db.run("INSERT INTO facts(blob, version, data) VALUES(?,?,?) ON CONFLICT(blob) DO UPDATE SET version=excluded.version, data=excluded.data",
@@ -263,12 +241,10 @@ class Store:
         return json.loads(row["data"])
 
     def facts_for(self, repo: str, version: int | None = None) -> dict[str, dict]:
-        """{path: facts} for every analysed file currently in the repository (no parsing needed)."""
         rows = self.db.all("SELECT f.path AS path, x.version AS version, x.data AS data FROM files f JOIN facts x ON x.blob=f.blob WHERE f.repo=?", (repo,))
         return {r["path"]: json.loads(r["data"]) for r in rows if version is None or r["version"] == version}
 
     def gc(self) -> int:
-        """Forget analysis and chunks of contents no file refers to any more. Returns blobs removed."""
         orphans = [r["blob"] for r in self.db.all("SELECT b.blob AS blob FROM blobs b LEFT JOIN files f ON f.blob=b.blob WHERE f.blob IS NULL")]
         orphans += [r["blob"] for r in self.db.all("SELECT x.blob AS blob FROM facts x LEFT JOIN files f ON f.blob=x.blob LEFT JOIN blobs b ON b.blob=x.blob "
                                                   "WHERE f.blob IS NULL AND b.blob IS NULL")]
@@ -280,7 +256,6 @@ class Store:
         return len(orphans)
 
     def forget_repo(self, repo: str) -> None:
-        """Remove one repository with its runs and reviews, then garbage-collect what only it used (the selftest leaves no trace)."""
         with self.db.tx():
             for run in self.db.all("SELECT id FROM runs WHERE repo=?", (repo,)):
                 self.db.run("DELETE FROM reviews WHERE run=?", (run["id"],))
@@ -298,11 +273,7 @@ class Store:
             chunks = self.db.one("SELECT COUNT(*) AS n FROM chunks")["n"]
         return {"files": files, "chunks": chunks, "blobs": self.db.one("SELECT COUNT(*) AS n FROM blobs")["n"]}
 
-    # ----------------------------------------------------------------- similarity search (the RAG part)
     def neighbours(self, repo: str, path: str, k: int = 3, min_sim: float = 0.85) -> list[dict]:
-        """For each chunk of ``path``, the most similar chunks in *other* files of the same repository.
-
-        Postgres does the ranking itself with pgvector; SQLite compares float32 blobs in Python."""
         if self.kind == "postgres":
             return self._neighbours_pg(repo, path, k, min_sim)
         return self._neighbours_sqlite(repo, path, k, min_sim)
@@ -347,7 +318,6 @@ class Store:
                 "other": {"path": o["path"], "name": o["name"], "kind": o["kind"], "start": o["s"], "end": o["e"]},
                 "similarity": round(sim, 4)}
 
-    # ----------------------------------------------------------------- runs and reviews
     def start_run(self, repo: str, commit: str, total: int) -> str:
         run = uuid.uuid4().hex[:12]
         self.db.run("INSERT INTO runs(id, repo, commit_sha, status, started, total, done) VALUES(?,?,?,?,?,?,0)",
@@ -357,11 +327,10 @@ class Store:
         return run
 
     def save_review(self, run: str, path: str, blob: str, status: str, data: dict, seconds: float = 0.0) -> tuple[int, int]:
-        """Save one file's review and count it. Returns (done, total); exactly one caller sees done == total."""
+        # Serialize concurrent finishers so only one observes completion.
         with self.db.tx():
             if self.kind == "postgres":
-                # SQLite's BEGIN IMMEDIATE already makes finishers queue up. In PostgreSQL two transactions cannot see each
-                # other's uncommitted rows, so without this lock both could count "2 of 3" and nobody would finish the run.
+                # Lock the run row while counting concurrent finishers.
                 self.db.run("SELECT id FROM runs WHERE id=? FOR UPDATE", (run,))
             self.db.run("INSERT INTO reviews(run, path, blob, status, data, seconds) VALUES(?,?,?,?,?,?) "
                         "ON CONFLICT(run, path) DO UPDATE SET blob=excluded.blob, status=excluded.status, data=excluded.data, seconds=excluded.seconds",
@@ -375,7 +344,7 @@ class Store:
         self.db.run("UPDATE runs SET status=?, finished=?, summary=? WHERE id=?", (status, time.time(), json.dumps(summary), run))
 
     def update_run_summary(self, run: str, extra: dict) -> None:
-        lock = " FOR UPDATE" if self.kind == "postgres" else ""         # no lost updates when workers finish at the same moment
+        lock = " FOR UPDATE" if self.kind == "postgres" else ""         # Serialize concurrent PostgreSQL updates.
         with self.db.tx():
             row = self.db.one("SELECT summary FROM runs WHERE id=?" + lock, (run,))
             merged = {**json.loads(row["summary"]), **extra} if row else dict(extra)
@@ -405,7 +374,6 @@ class Store:
         return rows
 
     def review_paths(self, run: str) -> set[str]:
-        """The files of this run that already have a review (so the others are still missing)."""
         return {r["path"] for r in self.db.all("SELECT path FROM reviews WHERE run=?", (run,))}
 
     def get_review(self, run: str, path: str) -> dict | None:
@@ -415,14 +383,12 @@ class Store:
         return row
 
     def last_review_for_blob(self, repo: str, blob: str) -> dict | None:
-        """A finished review of exactly this content in this repository (so unchanged files can reuse it)."""
         row = self.db.one("SELECT r.path AS path, r.blob AS blob, r.status AS status, r.data AS data, r.seconds AS seconds FROM reviews r "
                           "JOIN runs u ON u.id=r.run WHERE u.repo=? AND r.blob=? AND r.status='ok' ORDER BY u.started DESC LIMIT 1", (repo, blob))
         if row:
             row["data"] = json.loads(row["data"])
         return row
 
-    # ----------------------------------------------------------------- cached helper-function suggestions
     def get_suggestion(self, key: str) -> dict | None:
         row = self.db.one("SELECT data FROM suggestions WHERE key=?", (key,))
         return json.loads(row["data"]) if row else None

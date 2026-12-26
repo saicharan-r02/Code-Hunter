@@ -1,9 +1,3 @@
-"""hunt's own Git server (the part of `hunt serve` that hosts repositories like GitHub does).
-
-hunt is the client in most of these tests; real git is the outside judge: it clones, pushes to and fsck-checks what the
-server holds, which proves the protocol is Git's and the repositories are valid.
-"""
-
 import http.client
 import json
 import os
@@ -27,18 +21,20 @@ TOKEN = "t0ken-for-tests"
 
 class HostFixture(GitTestCase):
     token = ""
+    extra: dict = {}                                        # Settings overrides for account tests.
 
     def setUp(self):
         super().setUp()
         saved = os.environ.get("CODEHUNTER_REPO_DIR")
-        os.environ["CODEHUNTER_REPO_DIR"] = ".hunt"                # the server runs in this process: use the real default
+        os.environ["CODEHUNTER_REPO_DIR"] = ".hunt"                # Use the server's normal repository location.
         self.addCleanup(lambda: os.environ.__setitem__("CODEHUNTER_REPO_DIR", saved) if saved else os.environ.pop("CODEHUNTER_REPO_DIR", None))
         self.env["CODEHUNTER_REPO_DIR"] = ".hunt"
         self.hosted_dir = os.path.join(self.tmp, "hosted")
-        self.env["CODEHUNTER_HOSTED_DIR"] = self.hosted_dir          # `hunt host ...` in a child process uses the same folder
+        self.env["CODEHUNTER_HOSTED_DIR"] = self.hosted_dir          # Share hosted repositories with child processes.
         self.settings = Settings(home=os.path.join(self.tmp, "ch"), hosted_dir=self.hosted_dir,
                                  database_url="sqlite:///" + os.path.join(self.tmp, "h.db").replace(os.sep, "/"),
-                                 llm="offline", embeddings="hash", api_token=self.token, redis_url="redis://127.0.0.1:9/0")
+                                 llm="offline", embeddings="hash", api_token=self.token, redis_url="redis://127.0.0.1:9/0",
+                                 **self.extra)
         self.httpd = server.create_server("127.0.0.1", 0, self.settings)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -48,7 +44,6 @@ class HostFixture(GitTestCase):
         self.env["GIT_TERMINAL_PROMPT"] = "0"
 
     def project(self, name="demo", files=None):
-        """A hunt project with one commit."""
         path = self.pg_repo(name)
         for rel, text in (files or {"a.py": "import os\nprint('hi')\n", "b.txt": "bee\n" * 50}).items():
             self.write(rel, text, cwd=path)

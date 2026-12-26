@@ -1,4 +1,3 @@
-"""`hunt selfcheck` must pass on a healthy codehunter and fail loudly on a broken one."""
 
 import os
 import subprocess
@@ -40,7 +39,6 @@ class SelfcheckTests(GitTestCase):
         shutil.rmtree(kept, ignore_errors=True)
 
     def test_a_broken_implementation_is_reported_as_failed(self):
-        """Point selfcheck at a copy of codehunter whose hash-object adds a newline to the hashed data."""
         import shutil
         broken = os.path.join(self.tmp, "broken")
         shutil.copytree(os.path.join(ROOT, "codehunter"), os.path.join(broken, "codehunter"),

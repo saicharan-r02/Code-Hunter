@@ -1,4 +1,3 @@
-"""A stand-in Ollama server for tests: answers /api/tags, /api/chat and /api/embed, optionally slowly."""
 
 import json
 import threading
@@ -7,7 +6,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class OllamaBase(BaseHTTPRequestHandler):
-    """What every stand-in Ollama shares: silence, a JSON/NDJSON reply helper, and GET /api/tags (the installed models)."""
     models: tuple = ()
 
     def log_message(self, *args):
@@ -28,7 +26,6 @@ class OllamaBase(BaseHTTPRequestHandler):
 
 
 def start(delay: float = 0.0, models=("qwen2.5-coder:7b",)):
-    """Returns (server, url, calls) where calls collects (path, payload) for every POST."""
     calls = []
     lock = threading.Lock()
 
@@ -40,7 +37,7 @@ def start(delay: float = 0.0, models=("qwen2.5-coder:7b",)):
             if self.path != "/api/chat":
                 self.send_error(404)
                 return
-            time.sleep(delay)                                    # a slow model
+            time.sleep(delay)                                    # Delay replies to test slow-model handling.
             system, user = payload["messages"][0]["content"], payload["messages"][-1]["content"]
             if "static analyser" in system:
                 ids = [int(line.split()[1].rstrip(":")) for line in user.splitlines() if line.startswith("id ")]

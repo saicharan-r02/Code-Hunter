@@ -1,5 +1,3 @@
-// Lays the files of a repository out as a map: one block per folder (squarified, so blocks stay near-square),
-// one tile per file inside its folder's block. Pure functions: easy to test, no drawing here.
 
 export function squarify(items, x, y, w, h) {
   const total = items.reduce((s, i) => s + i.value, 0);
@@ -16,12 +14,12 @@ export function squarify(items, x, y, w, h) {
   };
   const place = (r) => {
     const s = sum(r);
-    if (rect.w >= rect.h) {                              // a column on the left
+    if (rect.w >= rect.h) {
       const cw = s / rect.h;
       let yy = rect.y;
       for (const n of r) { const hh = n.area / cw; out.push({ ...n, x: rect.x, y: yy, w: cw, h: hh }); yy += hh; }
       rect = { x: rect.x + cw, y: rect.y, w: rect.w - cw, h: rect.h };
-    } else {                                             // a row on the top
+    } else {
       const rh = s / rect.w;
       let xx = rect.x;
       for (const n of r) { const ww = n.area / rh; out.push({ ...n, x: xx, y: rect.y, w: ww, h: rh }); xx += ww; }
@@ -37,7 +35,7 @@ export function squarify(items, x, y, w, h) {
   return out;
 }
 
-// Folder of a path, one level deep; a folder that holds most of the project is split one level further.
+// Split a dominant folder one level deeper to keep the map balanced.
 export function groupFiles(paths) {
   const top = (p) => (p.includes("/") ? p.split("/")[0] : "");
   const groups = new Map();

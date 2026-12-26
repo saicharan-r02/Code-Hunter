@@ -1,16 +1,3 @@
-"""selfcheck: prove on *this* computer that the 7 "Build your own Git" stages work.
-
-    hunt selfcheck              the 7 stages, plus three bonus checks
-    hunt selfcheck --offline    skip stage 7 (clone needs the internet)
-    hunt selfcheck --no-git     do not use real git as a second opinion, even if it is installed
-    hunt selfcheck --keep       keep the temporary folder and print where it is
-
-It repeats what CodeCrafters' tester does for each stage (same commands, same kind of repository,
-a separate working directory) and checks the result three ways: against known-correct values computed
-here with plain hashlib/zlib, against what `codehunter` reads back, and, when real git is installed,
-against git itself. Nothing touches your own repositories: everything happens in a temporary folder.
-Needs no CodeCrafters account.
-"""
 
 from __future__ import annotations
 
@@ -39,19 +26,18 @@ class Fail(Exception):
 @dataclass
 class Result:
     label: str
-    status: str                 # pass | fail | skip
+    status: str
     detail: str = ""
 
 
-# ---------------------------------------------------------------- reference implementation
-# Deliberately tiny and independent of the rest of codehunter: this is what "correct" means.
+# Keep the reference implementation independent of codehunter.
 
 def ref_sha(kind: str, data: bytes) -> str:
     return hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest()
 
 
 def ref_tree(entries: list[tuple[str, str, str]]) -> bytes:
-    """entries: (mode, name, sha). Git sorts as if a directory's name ended in '/'."""
+    # Git sorts directories as if their names ended in '/'.
     ordered = sorted(entries, key=lambda e: e[1] + ("/" if e[0] == "40000" else ""))
     return b"".join(f"{m} {n}".encode() + b"\0" + bytes.fromhex(s) for m, n, s in ordered)
 
@@ -66,13 +52,12 @@ def write_loose(git_dir: str, kind: str, data: bytes) -> str:
 
 
 def _rmtree(path: str) -> None:
-    def fix(func, p, _exc):               # git keeps objects read-only; Windows will not delete those
+    def fix(func, p, _exc):               # Windows cannot delete read-only Git objects.
         os.chmod(p, stat.S_IWRITE)
         func(p)
     shutil.rmtree(path, onerror=fix)
 
 
-# ---------------------------------------------------------------- the lab
 
 class Lab:
     def __init__(self, root: str, use_git: bool, program: list[str] | None = None):
@@ -83,12 +68,10 @@ class Lab:
         os.makedirs(self.home)
         self.counter = 0
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CODEHUNTER_"))}
-        # The 7 stages are CodeCrafters' stages: they look for the repository in .git, like real git does.
-        # (`hunt` itself keeps its repository in .hunt; the "own folder" check below proves that part.)
+        # The compatibility stages expect Git metadata under .git.
         env.update(HOME=self.home, USERPROFILE=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
                    CODEHUNTER_REPO_DIR=".git")
-        # Newer git detaches a background "maintenance" job after a commit; it can still hold a lock file in the
-        # temporary folder when selfcheck wants to delete it (Windows refuses). Real git here does its work and stops.
+        # Detached Git maintenance can race with temporary-directory cleanup.
         env.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
                    GIT_CONFIG_KEY_1="gc.auto", GIT_CONFIG_VALUE_1="0")
         self.env = env
@@ -137,7 +120,6 @@ def _put(path: str, data: bytes) -> None:
         f.write(data)
 
 
-# ---------------------------------------------------------------- the stages
 
 def stage_init(lab: Lab) -> str:
     d = lab.fresh("init")
@@ -159,7 +141,7 @@ def stage_cat_file(lab: Lab) -> str:
     for content in (b"hello world", b"line one\nline two\n", os.urandom(6).hex().encode(), b"\x00\x01binary\xff", b""):
         _put(os.path.join(d, "t.txt"), content)
         if lab.git_exe:
-            sha = lab.git(d, "hash-object", "-w", "t.txt").stdout.decode().strip()       # as the tester does
+            sha = lab.git(d, "hash-object", "-w", "t.txt").stdout.decode().strip()
         else:
             sha = write_loose(os.path.join(d, ".git"), "blob", content)
         printed = lab.codehunter(d, "cat-file", "-p", sha).stdout
@@ -185,7 +167,7 @@ def stage_hash_object(lab: Lab) -> str:
             _expect(lab.git(d, "cat-file", "-p", sha).stdout == content, "real git cannot read the object back")
         checked += 1
     _put(os.path.join(d, "g.bin"), b"only print, do not store\n")
-    printed = _text(lab.codehunter(d, "hash-object", "g.bin")).strip()                      # without -w: print only
+    printed = _text(lab.codehunter(d, "hash-object", "g.bin")).strip()
     _expect(printed == ref_sha("blob", b"only print, do not store\n"), "hash without -w is wrong")
     _expect(not os.path.exists(os.path.join(d, ".git", "objects", printed[:2], printed[2:])), "hash-object stored an object without -w")
     return f"{checked} files hashed and stored correctly" + ("; real git reads them back" if lab.git_exe else "")
@@ -292,7 +274,6 @@ def stage_clone(lab: Lab, offline: bool) -> str:
     return detail
 
 
-# ---------------------------------------------------------------- bonus checks
 
 def bonus_same_ids(lab: Lab) -> str:
     if not lab.git_exe:
@@ -327,7 +308,7 @@ def bonus_guard(lab: Lab) -> str:
     _put(os.path.join(d, "ok.txt"), b"nothing secret here\n")
     lab.codehunter(d, "add", ".")
     lab.codehunter(d, "commit", "-qm", "clean", env=env)
-    _put(os.path.join(d, "cfg.py"), b'aws_key = "AKIA' + b'IOSFODNN7EXAMPLQ"\n')       # split so this file does not trip codehunter's own scanner
+    _put(os.path.join(d, "cfg.py"), b'aws_key = "AKIA' + b'IOSFODNN7EXAMPLQ"\n')       # Split the key so this fixture cannot trigger the scanner.
     lab.codehunter(d, "add", "cfg.py")
     blocked = lab.codehunter(d, "commit", "-qm", "oops", env=env, ok=False)
     _expect(blocked.returncode != 0 and b"secret" in blocked.stderr, "`commit` let an AWS key through")
@@ -339,7 +320,6 @@ def bonus_guard(lab: Lab) -> str:
 
 
 def _fingerprint(folder: str) -> dict[str, tuple[str, int]]:
-    """Every file under ``folder``: path -> (sha1 of the bytes, modification time in ns)."""
     seen = {}
     for here, _dirs, names in os.walk(folder):
         for name in names:
@@ -352,7 +332,7 @@ def _fingerprint(folder: str) -> dict[str, tuple[str, int]]:
 def bonus_own_folder(lab: Lab) -> str:
     own = {"CODEHUNTER_REPO_DIR": ".hunt"}
     d = lab.fresh("own-folder")
-    foreign = os.path.join(d, ".git")                      # somebody else's repository, the way real git leaves it
+    foreign = os.path.join(d, ".git")                      # Simulate pre-existing Git metadata.
     _put(os.path.join(foreign, "HEAD"), b"ref: refs/heads/trunk\n")
     _put(os.path.join(foreign, "config"), b"[core]\n\tbare = false\n")
     _put(os.path.join(foreign, "objects", "ab", "cdef"), b"not an object hunt may look at")
@@ -386,7 +366,6 @@ class _Skip(Exception):
     pass
 
 
-# ---------------------------------------------------------------- driver
 
 def run_checks(lab: Lab, offline: bool = False) -> list[Result]:
     plan = [

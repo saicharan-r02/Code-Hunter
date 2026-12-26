@@ -1,12 +1,3 @@
-"""Command-line entry point.
-
-    python -m codehunter <command> [args]
-    python codehunter/main.py <command> [args]    (also works, e.g. from PowerShell on Windows)
-    hunt <command> [args]                         (after `python -m pip install -e .`; works from any folder)
-    bin/hunt <command> [args]                     (without installing; bin\\hunt.cmd on Windows)
-    ./your_program.sh <command> [args]            (what CodeCrafters runs)
-"""
-
 from __future__ import annotations
 
 import sys
@@ -16,9 +7,7 @@ if sys.version_info < (3, 11):
              "Download a current one from https://www.python.org/downloads/" % sys.version_info[:2])
 
 if __package__ in (None, ""):
-    # Started as a plain script. Python then puts the codehunter/ folder itself first on the import path, where
-    # files such as bisect.py or config.py would shadow the standard library (and `from . import` fails).
-    # Put the project folder there instead and re-enter as the package. This must run before any import.
+    # Running this file directly would let codehunter modules shadow the standard library.
     import os
     _here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:] = [os.path.dirname(_here)] + [p for p in sys.path if os.path.abspath(p or ".") != _here]
@@ -27,16 +16,16 @@ if __package__ in (None, ""):
 
 import argparse
 
-from . import __version__, adopt, bisect, blame, hosting, commands, extras, guard, health, insight, loc, push, refcmds, remote, replay, reviewcmds, selfcheck, stash, toolkit, trace, undo, workflow
+from . import __version__, adopt, bisect, blame, hosting, commands, extras, guard, health, insight, loc, push, refcmds, remote, replay, reviewcmds, selfcheck, signin, stash, toolkit, trace, undo, workflow
 from .errors import GitError
 from .repo import set_action
 
 
-# How `hunt --help` lists the commands: one table, in the order a person meets them.
+# Keep help groups in the order users encounter commands.
 HELP_GROUPS = [
     ("Everyday Git", "init clone adopt add commit status log show diff branch switch checkout restore reset rm mv merge "
                      "rebase cherry-pick revert stash tag describe blame grep bisect clean shortlog reflog archive config"),
-    ("Remotes", "remote fetch pull push ls-remote host"),
+    ("Remotes", "remote fetch pull push ls-remote login logout host"),
     ("Code review (built in: commit, status, show and log --reviews use it too)",
      "scan review findings reviews index watch forget auto serve worker doctor selftest"),
     ("Project tools", "guard todo tree loc changelog release recap hotspots health undo stats selfcheck version"),
@@ -58,22 +47,14 @@ def _grouped_help(helps: dict[str, str]) -> str:
 
 
 class _CommandParser(argparse.ArgumentParser):
-    """The parser of one command. Words and flags may come in any order, on every Python hunt supports.
-
-    Plain argparse before Python 3.12.7 reads `push origin --delete feature` wrongly: the optional word `remote`
-    takes `origin`, the list of refspecs closes with nothing in it, and `feature` is left over ("unrecognized
-    arguments"). Reading the flags first and the words second (argparse's "intermixed" mode) gives the answer git
-    gives, and the same answer on 3.11, 3.12 and 3.13."""
-
     _reading = False
 
     def parse_known_args(self, args=None, namespace=None):
         takes_the_rest = any(a.nargs in (argparse.REMAINDER, argparse.PARSER) for a in self._get_positional_actions())
         if self._reading or takes_the_rest or args is None or "--" in args:
-            # `hunt bisect run <command...>` must keep every word as it is, and everything after a `--` is a path:
-            # argparse already reads those the way git does, so they are left alone.
+            # Preserve raw arguments for commands that consume the remainder.
             return super().parse_known_args(args, namespace)
-        self._reading = True                                # on 3.11 the intermixed reader calls this method again
+        self._reading = True                                # Python 3.11 calls this parser recursively.
         try:
             return self.parse_known_intermixed_args(args, namespace)
         finally:
@@ -92,11 +73,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     def add(name: str, func, help: str) -> argparse.ArgumentParser:
         helps[name] = help
-        sp = sub.add_parser(name, description=help)       # no help= here: the grouped list at the bottom names it
+        sp = sub.add_parser(name, description=help)
         sp.set_defaults(func=func)
         return sp
 
-    # --- plumbing (the CodeCrafters stages) -------------------------------
     sp = add("init", commands.cmd_init, "create an empty repository")
     sp.add_argument("directory", nargs="?")
     sp.add_argument("-b", "--initial-branch", default="main")
@@ -127,7 +107,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-p", dest="parent", action="append")
     sp.add_argument("-m", dest="message", action="append")
 
-    # --- everyday commands ------------------------------------------------
     sp = add("add", commands.cmd_add, "stage files")
     sp.add_argument("-A", "--all", action="store_true")
     sp.add_argument("paths", nargs="*")
@@ -351,7 +330,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("rev", nargs="?", help="revision to blame at (default HEAD)")
     sp.add_argument("path", nargs="?")
 
-    # --- questions about history and refs, and exporting a snapshot -------
     sp = add("merge-base", refcmds.cmd_merge_base, "find where two histories diverged")
     sp.add_argument("--all", action="store_true", help="print every best common ancestor")
     sp.add_argument("--is-ancestor", action="store_true", help="exit 0 if the first commit is an ancestor of the second")
@@ -415,7 +393,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("rest", nargs=argparse.REMAINDER, metavar="args",
                     help="start: <bad> [<good>...]  ·  good/bad/skip: [<rev>...]  ·  run: <command...>")
 
-    # --- project toolkit (commands real git does not have) ----------------
     sp = add("guard", guard.cmd_guard, "scan for committed secrets (keys, tokens, passwords)")
     sp.add_argument("--all", action="store_true", help="every tracked file, not just what is staged")
     sp.add_argument("--history", action="store_true", help="every line ever added in any reachable commit")
@@ -478,7 +455,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("stats", insight.cmd_stats, "repository dashboard: authors, file types, activity")
     sp.add_argument("--top", type=int, default=8)
 
-    # --- remote -------------------------------------------------------------
     sp = add("clone", commands.cmd_clone, "clone a repository over smart HTTP")
     sp.add_argument("url")
     sp.add_argument("directory", nargs="?")
@@ -506,13 +482,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--offline", action="store_true", help="skip stage 7 (clone needs the internet)")
     sp.add_argument("--no-git", action="store_true", help="do not use real git as a second opinion")
     sp.add_argument("--keep", action="store_true", help="keep the temporary folder and print where it is")
-    reviewcmds.register(add)                                     # scan, review, findings, serve ...: same table, same parser
+    reviewcmds.register(add)
+    signin.register(add)
     p.epilog = _grouped_help(helps)
     return p
 
 
 def _expand_count_shorthand(argv: list[str]) -> list[str]:
-    """git lets you write `log -3` instead of `log -n 3`."""
     if "log" not in argv[:3]:
         return argv
     return [part for a in argv for part in (("-n", a[1:]) if a[1:].isdigit() and a[0] == "-" else (a,))]
@@ -534,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         print(f"fatal: {e}", file=sys.stderr)
         return 128
-    except BrokenPipeError:        # e.g. `hunt log | head`
+    except BrokenPipeError:
         try:
             sys.stdout.close()
         except Exception:

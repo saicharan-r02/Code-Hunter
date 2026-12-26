@@ -1,8 +1,3 @@
-"""A throw-away smart-HTTP git server for tests, powered by real ``git http-backend``.
-
-Serving our clones from git's own server code means the protocol we implement is
-checked against the reference implementation - with no internet needed.
-"""
 
 from __future__ import annotations
 
@@ -11,10 +6,7 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# Real git starts "git maintenance run --auto" after commit, merge, fetch, receive-pack and more. Since git 2.48 that job
-# detaches, so a file like objects/maintenance.lock can appear and vanish a moment AFTER the command has returned.
-# A test that compares a folder before and after must not race with it (the macOS runner did: 4 tests failed
-# although hunt had not touched the folder). Every real git the tests start gets these settings.
+# Disable detached Git maintenance to avoid races with filesystem assertions.
 NO_BACKGROUND_WORK = {
     "GIT_CONFIG_COUNT": "3",
     "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
@@ -27,16 +19,16 @@ class GitHTTPServer:
     def __init__(self, project_root: str, env: dict | None = None,
                  require_auth: tuple[str, str] | None = None):
         self.root = project_root
-        self.require_auth = require_auth                 # (user, password) for HTTP Basic, or None
+        self.require_auth = require_auth
         self.base_env = {k: v for k, v in (env or os.environ).items()}
-        self.requests: list[tuple[str, str]] = []        # (method, path) log for assertions
+        self.requests: list[tuple[str, str]] = []
         self.auth_headers: list[str | None] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.0"
 
-            def log_message(self, *a):                   # keep test output quiet
+            def log_message(self, *a):
                 pass
 
             def _cgi(self, method: str):
@@ -63,7 +55,7 @@ class GitHTTPServer:
                     "CONTENT_TYPE": self.headers.get("Content-Type", ""),
                     "CONTENT_LENGTH": str(len(body)), "REMOTE_ADDR": "127.0.0.1",
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-                    "REMOTE_USER": user,                     # lets http-backend accept receive-pack
+                    "REMOTE_USER": user,                     # Required by http-backend for receive-pack.
                     **NO_BACKGROUND_WORK,
                 }
                 if self.headers.get("Git-Protocol"):

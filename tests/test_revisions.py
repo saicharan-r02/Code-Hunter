@@ -1,4 +1,3 @@
-"""Revision syntax (HEAD~2, v1^{tree}, HEAD:path, ...) must give exactly git's answers."""
 
 
 from helpers import GitTestCase

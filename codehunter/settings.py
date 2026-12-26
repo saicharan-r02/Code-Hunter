@@ -1,5 +1,3 @@
-"""Settings (read from environment variables) and the rule that keeps your code on your own machine."""
-
 from __future__ import annotations
 
 import ipaddress
@@ -10,17 +8,13 @@ from urllib.parse import urlparse
 
 
 class RemoteModelRefused(Exception):
-    """The model server is not on this machine or private network, so no code is sent to it."""
-
+    """The model server is not on a private or local network."""
 
 def ensure_local_url(url: str, allow_remote: bool = False) -> str:
-    """Refuse model servers on the public internet: CodeHunter is meant to keep code local.
-
-    Allowed: localhost, loopback and private/link-local addresses, and host names that resolve only to such
-    addresses (a docker-compose service called ``ollama`` is fine). ``CODEHUNTER_ALLOW_REMOTE=1`` overrides it."""
     host = urlparse(url).hostname or ""
     if allow_remote:
         return url
+    # Model requests can include source code, so public servers require explicit opt-in.
     if host == "localhost":
         return url
     try:
@@ -35,6 +29,17 @@ def ensure_local_url(url: str, allow_remote: bool = False) -> str:
             f"'{host}' is not a local address: CodeHunter keeps your code on your own machine. "
             "Set CODEHUNTER_ALLOW_REMOTE=1 if you really want to use a remote model server.")
     return url
+
+
+def host_exists(url: str) -> bool:
+    host = urlparse(url).hostname or ""
+    if host in ("", "localhost"):
+        return True
+    try:
+        socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False
+    return True
 
 
 def _flag(name: str) -> bool:
@@ -55,7 +60,12 @@ class Settings:
     allow_remote: bool = False
     webhook_secret: str = ""
     api_token: str = ""
+    local_only: bool = False         # only this computer can reach the server (docker compose): no token needed
     hosted_dir: str = ""            # where `hunt serve` keeps the repositories it hosts (default: <home>/hosted)
+    accounts: bool = False           # people sign up and log in; each has their own repositories (docker compose)
+    signup_code: str = ""           # when set, only someone who knows it can make an account
+    trust_proxy: bool = False        # a proxy or tunnel in front writes the visitor's address in X-Forwarded-For
+    auto_review: bool = False        # `hunt serve` reviews every push by itself
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -72,6 +82,11 @@ class Settings:
         s.allow_remote = _flag("CODEHUNTER_ALLOW_REMOTE")
         s.webhook_secret = env.get("CODEHUNTER_WEBHOOK_SECRET", s.webhook_secret)
         s.api_token = env.get("CODEHUNTER_API_TOKEN", s.api_token)
+        s.local_only = _flag("CODEHUNTER_LOCAL_ONLY")
+        s.accounts = _flag("CODEHUNTER_ACCOUNTS")
+        s.signup_code = env.get("CODEHUNTER_SIGNUP_CODE", "").strip()
+        s.trust_proxy = env.get("CODEHUNTER_TRUST_PROXY", "").strip().lower() in ("1", "true", "yes", "on")
+        s.auto_review = env.get("CODEHUNTER_AUTO_REVIEW", "1").strip().lower() not in ("0", "false", "no", "off")
         s.hosted_dir = os.path.expanduser(env.get("CODEHUNTER_HOSTED_DIR", "")) or os.path.join(s.home, "hosted")
         return s
 

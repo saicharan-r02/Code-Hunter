@@ -1,4 +1,3 @@
-"""The CodeCrafters tester starts app/main.py. stages/codecrafters_main.py must make that start the one real program."""
 
 import os
 import shutil

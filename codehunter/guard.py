@@ -1,21 +1,3 @@
-"""guard: stop secrets (keys, tokens, passwords) from being committed.
-
-    hunt guard                 what you have staged (only the lines you are adding)
-    hunt guard --all           every tracked file, as staged
-    hunt guard --history       every line ever added, in every commit reachable from a ref
-    (and `hunt commit` runs the staged check itself; --no-guard skips it)
-
-The rules favour precision over recall: a short list of formats that are unmistakably
-credentials, plus `password = "..."`-style assignments that survive a placeholder filter.
-A finding never prints the whole secret, only its first characters.
-
-To allow something on purpose: put `codehunter:allow` in a comment on the same line, or list the
-file / rule in a `.codehunterguard` file at the top of the repository:
-
-    # one entry per line
-    tests/fixtures/*          <- a path pattern (fnmatch, * also matches /)
-    rule:generic-secret       <- switch a whole rule off
-"""
 
 from __future__ import annotations
 
@@ -33,7 +15,7 @@ from .util import err, out, quote_path
 
 MAX_BYTES = 1_000_000
 
-# (rule id, compiled regex, what it is). Group "secret" (or the whole match) is what gets masked.
+# Each rule's optional "secret" group is masked in output.
 RULES: list[tuple[str, re.Pattern, str]] = [
     ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----"),
      "a private key"),
@@ -86,7 +68,6 @@ def mask(secret: str) -> str:
 
 
 def _plausible(rule: str, value: str) -> bool:
-    """Filter out placeholders and low-entropy values for the two assignment-style rules."""
     if rule == "generic-secret":
         if _PLACEHOLDER.search(value):
             return False
@@ -100,8 +81,6 @@ def _plausible(rule: str, value: str) -> bool:
 
 
 class Allow:
-    """The .codehunterguard file: path patterns and `rule:<id>` entries to leave alone."""
-
     def __init__(self, repo: Repository | None = None, text: str = ""):
         self.paths: list[str] = []
         self.rules: set[str] = set()
@@ -127,7 +106,6 @@ def is_text(data: bytes) -> bool:
 
 
 def scan_lines(path: str, lines: list[tuple[int, str]], allow: Allow | None = None, where: str = "") -> list[Finding]:
-    """Scan ``(line number, text)`` pairs; returns one Finding per match."""
     allow = allow or Allow()
     if allow.skips(path):
         return []
@@ -154,7 +132,6 @@ def scan_text(path: str, data: bytes, allow: Allow | None = None) -> list[Findin
 
 
 def added_lines(old: bytes | None, new: bytes) -> list[tuple[int, str]]:
-    """The lines of ``new`` that are not in ``old`` (everything if ``old`` is None)."""
     new_lines = new.decode("utf-8", "replace").split("\n")
     if not old:
         return list(enumerate(new_lines, 1))
@@ -171,7 +148,6 @@ def _blob(repo: Repository, sha: str) -> bytes:
 
 
 def scan_staged(repo: Repository, base_flat: dict | None = None) -> list[Finding]:
-    """Findings among the lines you are adding: the index compared with HEAD (or ``base_flat``)."""
     allow = Allow(repo)
     base = repo.head_flat() if base_flat is None else base_flat
     findings: list[Finding] = []
@@ -187,7 +163,6 @@ def scan_staged(repo: Repository, base_flat: dict | None = None) -> list[Finding
 
 
 def scan_index(repo: Repository) -> list[Finding]:
-    """Every tracked file, as staged."""
     allow = Allow(repo)
     findings: list[Finding] = []
     for path, (mode, sha) in sorted(repo.load_index().flat().items()):
@@ -197,7 +172,6 @@ def scan_index(repo: Repository) -> list[Finding]:
 
 
 def scan_history(repo: Repository) -> list[Finding]:
-    """Every line added by any commit reachable from a branch, tag or HEAD (first finding per place)."""
     allow = Allow(repo)
     starts = {s for s in repo.list_refs("refs/").values()}
     if repo.head_sha():
@@ -217,7 +191,7 @@ def scan_history(repo: Repository) -> list[Finding]:
             prev = _blob(repo, old[path][1]) if path in old and old[path][0] != "160000" else None
             for f in scan_lines(path, added_lines(prev, data), allow, short(sha)):
                 key = (f.path, f.rule, f.masked)
-                if key not in seen:                      # the same secret re-added in later commits: report once
+                if key not in seen:
                     seen.add(key)
                     findings.append(f)
     return findings
@@ -248,7 +222,6 @@ def cmd_guard(args) -> int:
 
 
 def check_before_commit(repo: Repository, base_flat: dict) -> None:
-    """Called by `commit`: refuse to record a commit that adds an apparent secret."""
     if (repo.config.get("codehunter.guard") or "").lower() in ("off", "false", "0", "no"):
         return
     findings = scan_staged(repo, base_flat)

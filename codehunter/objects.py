@@ -1,9 +1,3 @@
-"""Git object model: hashing, loose-object storage, trees and commits.
-
-Every git object is stored as ``<type> <size>\\0<payload>``; its id is the
-SHA-1 of that whole byte string and, on disk, the bytes are zlib-compressed
-into ``.hunt/objects/<first 2 hex>/<remaining 38 hex>``.
-"""
 
 from __future__ import annotations
 
@@ -32,29 +26,23 @@ def object_header(kind: str, size: int) -> bytes:
 
 
 def hash_bytes(kind: str, data: bytes) -> str:
-    """SHA-1 of the object *including* its header (not just the payload)."""
     h = hashlib.sha1()
     h.update(object_header(kind, len(data)))
     h.update(data)
     return h.hexdigest()
 
 
-# --------------------------------------------------------------------- store
 
 
 class ObjectStore:
-    """Reads loose objects and packfiles; writes loose objects."""
-
     def __init__(self, git_dir: str):
         self.git_dir = git_dir
         self.objects_dir = os.path.join(git_dir, "objects")
         self._packs: list | None = None
 
-    # -- paths
     def loose_path(self, sha: str) -> str:
         return os.path.join(self.objects_dir, sha[:2], sha[2:])
 
-    # -- packs (loaded lazily so plain loose-object use stays cheap)
     def packs(self) -> list:
         if self._packs is None:
             from .pack import PackFile
@@ -71,7 +59,6 @@ class ObjectStore:
     def refresh(self) -> None:
         self._packs = None
 
-    # -- writing
     def write(self, kind: str, data: bytes) -> str:
         if kind not in OBJECT_KINDS:
             raise GitError(f"invalid object type '{kind}'")
@@ -82,13 +69,13 @@ class ObjectStore:
             return sha
         directory = os.path.dirname(path)
         os.makedirs(directory, exist_ok=True)
-        # git's default loose-object compression is zlib level 1 (best speed)
+        # Git uses zlib level 1 for loose objects.
         payload = zlib.compress(object_header(kind, len(data)) + data, 1)
         fd, tmp = tempfile.mkstemp(dir=directory, prefix="tmp_obj_")
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(payload)
-            os.chmod(tmp, 0o444)  # git keeps objects read-only
+            os.chmod(tmp, 0o444)  # Match Git's read-only object files.
             os.replace(tmp, path)
         except BaseException:
             if os.path.exists(tmp):
@@ -98,7 +85,6 @@ class ObjectStore:
                 f"-> zlib -> {os.path.basename(self.git_dir)}/objects/{sha[:2]}/{sha[2:]}")
         return sha
 
-    # -- reading
     def read(self, sha: str) -> tuple[str, bytes]:
         try:
             with open(self.loose_path(sha), "rb") as f:
@@ -128,7 +114,6 @@ class ObjectStore:
             return True
         return any(p.contains(sha) for p in self.packs())
 
-    # -- enumeration and abbreviation
     def iter_shas(self) -> Iterator[str]:
         seen = set()
         if os.path.isdir(self.objects_dir):
@@ -146,7 +131,6 @@ class ObjectStore:
                     yield sha
 
     def expand(self, prefix: str) -> str:
-        """Expand an abbreviated object id; error if unknown or ambiguous."""
         prefix = prefix.lower()
         if len(prefix) < 4 or not all(c in _HEX for c in prefix):
             raise GitError(f"invalid object name '{prefix}'")
@@ -167,12 +151,11 @@ class ObjectStore:
         return matches.pop()
 
 
-# --------------------------------------------------------------------- trees
 
 
 @dataclass(frozen=True)
 class TreeEntry:
-    mode: str   # '100644', '100755', '120000', '160000', or '40000' (a tree)
+    mode: str
     name: str
     sha: str
 
@@ -190,10 +173,7 @@ class TreeEntry:
 
 
 def tree_sort_key(entry: TreeEntry) -> bytes:
-    """Git sorts tree entries bytewise, comparing directories as 'name/'.
-
-    This is why ``foo.txt`` sorts *before* directory ``foo`` ('.' < '/').
-    """
+    # Git sorts directories as if their names ended in '/'.
     return os.fsencode(entry.name) + (b"/" if entry.is_tree else b"")
 
 
@@ -207,7 +187,7 @@ def parse_tree(data: bytes) -> list[TreeEntry]:
             raise GitError("corrupt tree object")
         mode = data[pos:space].decode()
         name = os.fsdecode(data[space + 1:nul])
-        sha = data[nul + 1:nul + 21].hex()  # raw 20 bytes, not hex text
+        sha = data[nul + 1:nul + 21].hex()
         entries.append(TreeEntry(mode, name, sha))
         pos = nul + 21
     return entries
@@ -216,18 +196,16 @@ def parse_tree(data: bytes) -> list[TreeEntry]:
 def serialize_tree(entries: list[TreeEntry]) -> bytes:
     parts = []
     for e in sorted(entries, key=tree_sort_key):
-        mode = format(int(e.mode, 8), "o")  # '040000' -> '40000'
+        mode = format(int(e.mode, 8), "o")
         parts.append(mode.encode() + b" " + os.fsencode(e.name) + b"\0"
                      + bytes.fromhex(e.sha))
     return b"".join(parts)
 
 
 def format_tree_entry(e: TreeEntry) -> str:
-    """`git ls-tree` style line: '040000 tree <sha>\\t<name>'."""
     return f"{int(e.mode, 8):06o} {e.kind} {e.sha}\t{e.name}"
 
 
-# ------------------------------------------------------------------- commits
 
 
 @dataclass
@@ -247,7 +225,7 @@ def parse_commit(data: bytes) -> Commit:
     header, _, body = data.partition(b"\n\n")
     commit = Commit(tree="")
     for line in header.decode("utf-8", "surrogateescape").split("\n"):
-        if line.startswith(" "):      # continuation line (e.g. gpgsig)
+        if line.startswith(" "):
             continue
         key, _, value = line.partition(" ")
         if key == "tree":
@@ -275,7 +253,6 @@ def serialize_commit(commit: Commit) -> bytes:
 
 
 def split_ident(ident: str) -> tuple[str, str, int, str]:
-    """'Name <email> 1234567890 +0000' -> (name, email, timestamp, tz)."""
     lt, gt = ident.rfind("<"), ident.rfind(">")
     if lt < 0 or gt < lt:
         return ident, "", 0, "+0000"
@@ -289,7 +266,6 @@ def split_ident(ident: str) -> tuple[str, str, int, str]:
 
 
 def parse_tag(data: bytes) -> tuple[str, str]:
-    """Return (target sha, target type) of an annotated tag object."""
     target = kind = ""
     for line in data.split(b"\n\n", 1)[0].decode("utf-8", "replace").split("\n"):
         key, _, value = line.partition(" ")

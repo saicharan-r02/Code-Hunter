@@ -302,8 +302,7 @@ hunt review                      # now "executor: celery": the workers share the
 
 Open more PowerShell windows and run `hunt worker` in each to review more files at the same time (on Windows a
 worker uses threads; on Linux/macOS, processes). Or start everything at once with `docker compose up -d --build`
-(see the README). I could not run Docker where this was written, so if a `docker` command misbehaves, `hunt doctor`
-shows which part is unreachable.
+(see the README and DEPLOY.md). If a `docker` command misbehaves, `hunt doctor` shows which part is unreachable.
 
 ### C8. The tools real Git does not have
 
@@ -335,11 +334,20 @@ Everything is in `hunt --help`; every command also has its own help, e.g. `hunt 
 ### C9. Test folders: push them to your own hunt server (not GitHub)
 
 Sample projects such as `C:\demo` and `C:\shop` should never go to your real GitHub repository. `hunt serve` is also a small
-Git server for them. Leave this running in one window:
+Git server for them. Start it with Docker (it has accounts, like GitHub):
 
 ```powershell
-hunt serve
+cd C:\Code-Hunter
+docker compose up -d --build api worker
 ```
+
+Open http://localhost:8765, press **Sign up**, then sign hunt in once:
+
+```powershell
+hunt login http://localhost:8765
+```
+
+(Without Docker, `hunt serve` in a window that you leave open does the same without accounts; then skip `hunt login`.)
 
 In the test folder (it uses hunt's own `.hunt` folder; `hunt init` made it):
 
@@ -356,8 +364,8 @@ repository to open its page: an empty one shows the complete setup steps (like G
 button. The list *Not on your server yet* shows projects that were reviewed but never pushed, with a button that creates
 the repository and shows the steps. `hunt clone http://localhost:8765/Isai/shop C:\shop-copy` makes a copy with the whole history; real `git clone` works with the
 same address. Rules: the address is plain `http` (no `https`), history can't be rewritten by a push, and an `owner/name` uses
-letters, digits, `.`, `_`, `-`. Set `CODEHUNTER_API_TOKEN` before `hunt serve` if other people can reach your computer, and give
-the same value to pushing windows as `$env:CODEHUNTER_TOKEN`.
+letters, digits, `.`, `_`, `-`. With accounts the owner is your user name, a new repository is private, and every push is
+reviewed by itself. Before other people can reach your server, read [DEPLOY.md](DEPLOY.md).
 
 ---
 
@@ -550,7 +558,7 @@ When real git has an equivalent, test against it: use `Twin` (see `tests/test_lo
 **both** tools and compares. That is how codehunter got its byte-for-byte compatibility.
 Run one test file with `python -m unittest discover -s tests -p test_hello.py`.
 
-> The full suite (581 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
+> The full suite (653 tests) is written for Linux/macOS. On Windows the easiest way to run all of it is
 > **WSL**: run `wsl --install` once in an administrator PowerShell, restart, open "Ubuntu", then
 > `cd /mnt/c/codehunter && python3 -m unittest discover -s tests`. Day to day on plain Windows, `hunt selftest` is your test.
 
@@ -586,7 +594,7 @@ When you've added a few features: `hunt release --dry-run`, then `hunt release` 
 | 11 | SSH remotes | `git@github.com:...` URLs | hard |
 | 12 | HTTPS for the hunt server, shallow clones, and a web page to browse the files of a hosted repository | Makes the server closer to GitHub | hard |
 
-For each: write the test first (F2), compare with real git where possible, and update the command table in `README.md`.
+For each: write the test first (F2), compare with real git where possible, and update the command table in `docs/REFERENCE.md`.
 
 ### F5. Make the review better (ranked, easiest first)
 

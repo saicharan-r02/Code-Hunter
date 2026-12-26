@@ -1,9 +1,3 @@
-"""The launcher scripts must carry the run permission in Git.
-
-CodeCrafters starts `your_program.sh` directly, and `bin/hunt` is meant to be started the same way. Git remembers that
-permission per file. A file added from Windows (or unpacked from a zip there) is stored without it, and then every
-checkout on Linux or macOS - including GitHub Actions - cannot run the script.
-"""
 
 import os
 import unittest

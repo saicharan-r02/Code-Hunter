@@ -1,4 +1,3 @@
-"""The HTTP server: API, dashboard files, security rules, and the GitHub webhook end to end."""
 
 import http.client
 import json
@@ -103,12 +102,12 @@ class Api(ServerBase):
     def test_review_button_twice_without_a_new_commit_adds_no_run(self):
         info = self.review_here()
         before = len(self.get_json(f"/api/repos/{info['repo']}/runs")[1])
-        for _ in range(3):                                     # clicking again and again
+        for _ in range(3):
             status, _, data = self.post_json(f"/api/repos/{info['repo']}/review", {"rev": "HEAD", "executor": "inline"})
             answer = json.loads(data)
             self.assertEqual((status, answer["run"], answer["unchanged"]), (202, info["run"], True))
         self.assertEqual(len(self.get_json(f"/api/repos/{info['repo']}/runs")[1]), before)
-        # "Review again anyway" sends force and does start a new run
+        # The force option intentionally starts a new run.
         status, _, data = self.post_json(f"/api/repos/{info['repo']}/review", {"rev": "HEAD", "force": True, "executor": "inline"})
         forced = json.loads(data)
         self.assertNotEqual(forced["run"], info["run"])
@@ -225,7 +224,6 @@ class Webhook(ServerBase):
 
 
 class WebhookEndToEnd(ServerBase):
-    """A push to a real git server -> signed event -> codehunter fetches the new commit -> only the changed file is reviewed."""
 
     def setUp(self):
         super().setUp()
@@ -277,7 +275,7 @@ class WebhookEndToEnd(ServerBase):
         self.assertEqual((row["status"], row["total"], first["queued"]), ("done", 3, 3))
         self.assertEqual(row["commit_sha"], first_sha)
 
-        # someone pushes a one-file change
+        # Push a one-file update from the external clone.
         self.real_write("c.py", "def solo():\n    return 2\n\n\nprint(solo())\n")
         self.git("commit", "-q", "-am", "edit c", cwd=self.src)
         self.git("push", "-q", self.bare, "main", cwd=self.src)
@@ -289,7 +287,7 @@ class WebhookEndToEnd(ServerBase):
         self.assertEqual((second["queued"], second["reused"]), (1, 2))
         row = pipeline.wait_for_run(second["run"], self.settings, timeout=60)
         self.assertEqual((row["status"], row["commit_sha"]), ("done", second_sha))
-        # the commit really came over codehunter's own fetch
+        # Confirm webhook fetch updated the local ref.
         self.assertEqual(self.git_out(f"--git-dir={os.path.join(self.clone, repo_dirname())}", "rev-parse", "origin/main").strip(), second_sha)
 
     def test_pushes_to_other_branches_and_deleted_branches_are_not_reviewed(self):

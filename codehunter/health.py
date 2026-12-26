@@ -1,12 +1,3 @@
-"""health: a one-command checkup of a repository, with a score and things to fix.
-
-    hunt health            the full checkup
-    hunt health --quick    skip the scan of old history for large files
-    hunt health --json     machine-readable (for CI)
-
-Exit status is 1 when something is broken (✗): corrupt objects, committed secrets or
-leftover merge-conflict markers. Warnings (!) never fail the run.
-"""
 
 from __future__ import annotations
 
@@ -39,7 +30,7 @@ ICON = {"ok": "✓", "warn": "!", "fail": "✗", "info": "·"}
 @dataclass
 class Check:
     name: str
-    status: str                     # ok | warn | fail | info
+    status: str
     summary: str
     details: list[str] = field(default_factory=list)
     penalty: int = 0
@@ -200,10 +191,10 @@ def check_todos(repo: Repository) -> Check:
 
 
 def _safely(name: str, check) -> Check:
-    """One broken check (say, a corrupt object it trips over) must not stop the others."""
     try:
         return check()
-    except Exception as e:                                   # a checkup tool should report, not crash
+    except Exception as e:
+        # Keep one broken check from hiding the others.
         return Check(name, "fail", f"could not be checked: {type(e).__name__}: {e}", [], 10)
 
 

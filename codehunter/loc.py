@@ -1,12 +1,3 @@
-"""loc: how much code is in the project, by language.
-
-    hunt loc              the committed files at HEAD
-    hunt loc v1.0         ... as of a tag, branch or commit
-    hunt loc --json       machine-readable
-
-This is the "add your own command" example from GUIDE.md: one small file, one parser entry in main.py,
-one test. Binary files are skipped; a line counts when it ends in a newline (or is the last line).
-"""
 
 from __future__ import annotations
 
@@ -38,7 +29,6 @@ def language(path: str) -> str:
 
 
 def count_lines(data: bytes) -> tuple[int, int]:
-    """(lines, blank lines) of a text file."""
     lines = data.decode("utf-8", "replace").split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -46,7 +36,6 @@ def count_lines(data: bytes) -> tuple[int, int]:
 
 
 def tally(repo, flat: dict) -> dict[str, list[int]]:
-    """{language: [files, lines, blank]} for the text files in a flattened tree."""
     rows: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
     for path, (mode, sha) in flat.items():
         if mode == "160000":

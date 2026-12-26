@@ -1,4 +1,3 @@
-"""Hostile input: repositories crafted to write outside the work tree, and tricky ignore files."""
 
 import os
 import subprocess
@@ -67,7 +66,6 @@ class NestedIgnoreRules(GitTestCase):
 
 
 class ShadowingTests(GitTestCase):
-    """A project's own files must never be mistaken for codehunter's code (codehunter.py, codehunter/, app.py, json.py ...)."""
 
     def test_projects_with_app_py_app_dir_and_stdlib_lookalikes_still_work(self):
         import subprocess

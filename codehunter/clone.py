@@ -1,7 +1,3 @@
-"""``clone``: discover the remote, fetch everything, unpack it, create refs and check out.
-
-The network protocol lives in ``transport.py`` (shared with fetch/pull/push).
-"""
 
 from __future__ import annotations
 
@@ -17,7 +13,6 @@ from .transport import (RemoteInfo, discover, extract_pack, fetch_pack,  # noqa:
                         pkt_line, pkt_lines, split_credentials)
 from .util import err
 
-# --------------------------------------------------------------------- clone
 
 
 def _default_dir(url: str) -> str:
@@ -27,7 +22,7 @@ def _default_dir(url: str) -> str:
 
 def clone(url: str, directory: str | None = None) -> Repository:
     info = discover(url)
-    url = split_credentials(url.rstrip("/"))[0] if info.auth else url   # never store a password
+    url = split_credentials(url.rstrip("/"))[0] if info.auth else url   # Never store credentials in config.
     name = directory or _default_dir(url)
     target = os.path.abspath(name)
     if os.path.exists(target) and (not os.path.isdir(target) or os.listdir(target)):
@@ -38,7 +33,7 @@ def clone(url: str, directory: str | None = None) -> Repository:
     try:
         return _clone_into(info, url, target)
     except BaseException:
-        if not pre_existing:                 # like git, don't leave a half-made clone behind
+        if not pre_existing:                 # Remove partial clones on failure, as Git does.
             shutil.rmtree(target, ignore_errors=True)
         raise
 
@@ -72,7 +67,7 @@ def _clone_into(info: RemoteInfo, url: str, target: str) -> Repository:
         repo.write_symbolic_ref("HEAD", f"refs/heads/{default}")
         repo.write_symbolic_ref("refs/remotes/origin/HEAD", f"refs/remotes/origin/{default}")
         checkout_sha = heads[default]
-    elif head_sha:                                     # detached HEAD on the remote
+    elif head_sha:                                     # Use detached HEAD when no default branch is available.
         with open(os.path.join(repo.git_dir, "HEAD"), "w", newline="\n") as f:
             f.write(head_sha + "\n")
         checkout_sha = head_sha
@@ -88,7 +83,6 @@ def _clone_into(info: RemoteInfo, url: str, target: str) -> Repository:
     with open(os.path.join(repo.git_dir, "config"), "a", newline="\n") as f:
         f.write("\n".join(config) + "\n")
 
-    # Check out the commit: every blob in its tree, recursively, plus the index.
     commit_sha = repo.peel(checkout_sha, "commit")
     flat = repo.flatten_tree(repo.read_commit(commit_sha).tree)
     index = Index()

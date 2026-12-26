@@ -1,4 +1,3 @@
-"""Keeping in sync with a remote: ``remote``, ``fetch`` and ``pull``."""
 
 from __future__ import annotations
 
@@ -15,10 +14,9 @@ from .transport import discover, fetch_pack, split_credentials
 from .pack import unpack_objects
 from .util import err, out
 
-HAVE_LIMIT = 256          # how many of our commits to offer the server as "common history"
+HAVE_LIMIT = 256          # Limit history sent during fetch negotiation.
 
 
-# ------------------------------------------------------------ remote config
 def remote_names(repo: Repository) -> list[str]:
     names = set()
     for key in repo.config.values:
@@ -32,14 +30,13 @@ def remote_url(repo: Repository, name: str) -> str:
     url = repo.config.get(f"remote.{name}.url")
     if url:
         return url
-    if name.startswith(("http://", "https://")):          # `hunt fetch https://…` directly
+    if name.startswith(("http://", "https://")):
         return name
     raise GitError(f"'{name}' does not appear to be a git repository\n"
                    f"(add one with: hunt remote add {name} <url>)")
 
 
 def _glob_refspec(repo: Repository, name: str) -> tuple[str, str]:
-    """('refs/heads/', 'refs/remotes/<name>/') from remote.<name>.fetch (default refspec if unset)."""
     spec = (repo.config.get(f"remote.{name}.fetch") or "").lstrip("+")
     src, _, dst = spec.partition(":")
     if src.endswith("/*") and dst.endswith("/*"):
@@ -89,9 +86,7 @@ def cmd_remote(args) -> int:
     raise GitError(f"unknown remote command '{action}'")
 
 
-# -------------------------------------------------------------------- fetch
 def _haves(repo: Repository) -> list[str]:
-    """Commits to tell the server we already have: all ref tips, then recent ancestors."""
     from .commands import _walk_history
     tips: list[str] = []
     for sha in repo.list_refs("refs/").values():
@@ -114,17 +109,12 @@ def _haves(repo: Repository) -> list[str]:
 
 def fetch(repo: Repository, name: str, prune: bool = False, tags: bool = True,
           quiet: bool = False, url: str | None = None) -> int:
-    """Download new objects from remote ``name`` and move its remote-tracking refs.
-
-    ``url`` overrides the stored address for this one call (``adopt`` uses it to pass a password that is
-    never written to the config file). Returns the number of refs that changed.
-    """
     url = url or remote_url(repo, name)
     info = discover(url)
     src_prefix, dst_prefix = _glob_refspec(repo, name if name in remote_names(repo) else "origin")
     track = dst_prefix if name in remote_names(repo) else f"refs/remotes/{name.split('/')[-1]}/"
 
-    updates: list[tuple[str, str, str | None, str]] = []      # (local ref, new sha, old sha, label)
+    updates: list[tuple[str, str, str | None, str]] = []
     for ref, sha in info.refs:
         if ref.startswith(src_prefix):
             local = track + ref[len(src_prefix):]
@@ -189,7 +179,6 @@ def cmd_fetch(args) -> int:
     return 0
 
 
-# --------------------------------------------------------------------- pull
 def cmd_pull(args) -> int:
     from .workflow import cmd_merge
     repo = open_repo()
@@ -213,10 +202,10 @@ def cmd_pull(args) -> int:
         raise GitError(f"couldn't find remote ref {merge_ref}")
     head = repo.head_sha()
 
-    if not head:                                    # empty local branch: just adopt the remote tip
+    if not head:
         from .commands import _switch_to
-        _switch_to(repo, theirs, branch)             # check out first: the branch is still unborn,
-        repo.update_ref(f"refs/heads/{branch}", theirs)   # so the "old" tree is empty
+        _switch_to(repo, theirs, branch)
+        repo.update_ref(f"refs/heads/{branch}", theirs)
         return 0
     if args.ff_only and theirs != head and theirs not in ancestors(repo, head) \
             and head not in ancestors(repo, theirs):

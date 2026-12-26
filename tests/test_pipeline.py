@@ -1,4 +1,3 @@
-"""The pipeline with the in-process (thread) executor: what gets reviewed, what is reused, and what survives a failure."""
 
 import os
 import sys

@@ -1,4 +1,3 @@
-"""health (the checkup) and undo (take back the last operation); undo results are verified with real git."""
 
 import json
 import os

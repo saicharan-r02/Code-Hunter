@@ -10,7 +10,7 @@ export const KINDS = {
   similar: { one: "similar pair", many: "similar pairs", shape: "triangle" },
 };
 
-// Each kind has its own shape as well as its own colour, so the list reads without relying on colour alone.
+// Use shapes as well as colors so findings do not rely on color alone.
 export function Mark({ kind }) {
   const shape = (KINDS[kind] || {}).shape || "circle";
   return (
@@ -24,7 +24,6 @@ export function Mark({ kind }) {
   );
 }
 
-// ---------------------------------------------------------------- source code, fetched once per file and run
 const cache = new Map();
 
 export function useSource(run, path) {
@@ -42,7 +41,7 @@ export function useSource(run, path) {
   return state;
 }
 
-function Colored({ text, lang }) {
+export function Colored({ text, lang }) {
   const parts = useMemo(() => tokenize(text, lang), [text, lang]);
   return parts.map(([cls, piece], i) => (cls ? <span key={i} className={`t-${cls}`}>{piece}</span> : piece));
 }
@@ -80,7 +79,6 @@ export function CopyButton({ text, label = "Copy" }) {
   return <button type="button" className="btn btn-quiet" onClick={copy}>{done ? "Copied" : label}</button>;
 }
 
-// messages from the analyser put names in `backticks`: show them as code
 export function Msg({ text }) {
   return text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>));
 }
@@ -95,7 +93,6 @@ export function Verdict({ value, reason }) {
   return <span className={`verdict verdict-${value}`} title={reason || verdictText[value]}>{verdictText[value] || value}</span>;
 }
 
-// ---------------------------------------------------------------- findings
 function FindingRow({ run, path, finding }) {
   const [open, setOpen] = useState(false);
   const f = finding;
@@ -145,7 +142,6 @@ export function FindingsView({ run, files, kinds, query }) {
   );
 }
 
-// ---------------------------------------------------------------- duplicates and their helper function
 function Suggestion({ s }) {
   const [calls, setCalls] = useState(false);
   const modelMade = s.source && s.source.includes("model") && !s.verified;
@@ -182,7 +178,6 @@ function Suggestion({ s }) {
   );
 }
 
-// The copies run down into one helper: a line from each copy meets at the helper below.
 function Merge({ n }) {
   const xs = Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * 100);
   return (
@@ -252,7 +247,6 @@ export function SimilarView({ run, similar, pulse }) {
   );
 }
 
-// ---------------------------------------------------------------- files
 export function FilesView({ files }) {
   const [by, setBy] = useState("findings");
   const rows = useMemo(() => {

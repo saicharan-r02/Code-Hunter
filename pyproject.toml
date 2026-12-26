@@ -9,11 +9,10 @@ description = "CodeHunter: Git rebuilt from scratch in pure Python, with a local
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
-# The Git engine, `scan` and the instant check in `commit`/`status` use only the standard library, so nothing is required.
+# Core commands use only the standard library.
 dependencies = []
 
 [project.optional-dependencies]
-# The model-backed review: agent, memory and workers. Everything else, including `hunt scan`, works without them.
 ai = [
     "langchain-core>=1.0",
     "langgraph>=1.0",
@@ -30,5 +29,5 @@ hunt = "codehunter.main:main"
 include = ["codehunter*"]
 
 [tool.setuptools.package-data]
-# The dashboard (codehunter/web) is shipped already built, so nobody needs Node.js to use it.
+# Include the built dashboard; runtime use does not require Node.js.
 codehunter = ["web/dist/*", "web/dist/**/*"]

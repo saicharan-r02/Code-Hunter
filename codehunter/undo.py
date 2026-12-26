@@ -1,20 +1,3 @@
-"""undo: take back the last thing you did to your history.
-
-    hunt undo            undo the most recent operation
-    hunt undo --list     show the recent operations (what `undo` would act on is #1)
-    hunt undo --dry-run  say what would happen, change nothing
-
-It works from the reflog, so it covers every command that moves HEAD: commit, amend, merge,
-pull, reset, rebase, cherry-pick, revert, stash pop, checkout/switch ...
-
-* undoing a **commit** (or amend) keeps your work: the changes come back *staged*, so you can
-  fix the message or add a forgotten file and commit again;
-* undoing a **checkout/switch** goes back to where you were;
-* undoing anything else (merge, pull, reset, rebase ...) restores the files too, and refuses if
-  that would overwrite changes you have not committed.
-
-`undo` is itself recorded, so running `hunt undo` twice puts things back the way they were.
-"""
 
 from __future__ import annotations
 
@@ -30,7 +13,6 @@ _BUSY = [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_
 
 
 def operations(repo: Repository) -> list[tuple[str, str, str]]:
-    """[(old, new, message)] for every recorded move of HEAD, newest first."""
     return [(old, new, msg) for old, new, _who, msg in reversed(repo.read_reflog("HEAD"))]
 
 
@@ -46,8 +28,6 @@ def _kind(message: str) -> str:
 
 
 def _group(ops: list[tuple[str, str, str]]) -> tuple[str, str, str]:
-    """The newest operation as one unit. A rebase writes a start, one entry per replayed commit and a
-    finish; undoing "the rebase" means going back to where its first entry started."""
     old, new, message = ops[0]
     if message.startswith("rebase"):
         i = 0
@@ -112,7 +92,6 @@ def cmd_undo(args) -> int:
 
 
 def _undo_checkout(repo: Repository, old: str, message: str) -> None:
-    """`checkout: moving from X to Y` -> go back to X (a branch name, or a short commit id)."""
     prefix = "checkout: moving from "
     if not message.startswith(prefix) or " to " not in message:
         raise GitError("cannot work out where to go back to; use `hunt switch -` or `hunt reflog`")

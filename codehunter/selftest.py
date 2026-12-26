@@ -1,18 +1,3 @@
-"""``hunt selftest``: proves on THIS computer that the whole program works, as one program.
-
-It builds a small throw-away project **with codehunter itself** (your own files are never touched), then walks the chain
-the way you would use it:
-
-  Git engine   the 7 'Build your own Git' stages, init/add/commit/log, and real git as a cross-check if it is installed
-  Review       `commit` and `status` report findings, `scan`, `review`, "nothing changed -> nothing re-reviewed",
-               "one file changed -> one file re-reviewed", "fix a finding -> it disappears", `log --reviews`, `auto on`,
-               the dashboard server and the GitHub-webhook signature check
-  Optional     a real Ollama model, Redis + Celery workers, PostgreSQL + pgvector (each only when it is set up)
-
-Every line says ok, FAIL (with the reason) or skip (that part is not set up here, which is not an error).
-The exit status is 1 if anything failed.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -66,11 +51,11 @@ EXPECTED_KINDS = ("unused-import", "unused-variable", "dead-function")
 
 
 class Failure(AssertionError):
-    """A check ran and the answer was wrong."""
+    """A selftest check failed."""
 
 
 class Skip(Exception):
-    """This part is not set up on this computer. Not an error."""
+    """An optional selftest component is unavailable."""
 
 
 def hosting_names(hosted_dir: str) -> list:
@@ -113,15 +98,13 @@ class Runner:
 
 
 class Lab:
-    """The throw-away project and what the checks share."""
-
     def __init__(self, keep: bool = False) -> None:
         self.keep = keep
         self.root = tempfile.mkdtemp(prefix="codehunter-selftest-")
         self.repo = os.path.join(self.root, "project")
         os.makedirs(self.repo)
         home = os.path.join(self.root, "home")
-        # the commands run below read the same memory the in-process reviews write, whatever the person's own settings are
+        # Share review memory between subprocess commands and in-process checks.
         self.env = {**os.environ, "PYTHONIOENCODING": "utf-8", "CODEHUNTER_HOME": home, "CODEHUNTER_DATABASE_URL": "",
                     "CODEHUNTER_NO_REVIEW": ""}
         self.offline = Settings(home=home, database_url="", llm="offline", embeddings="hash",
@@ -133,7 +116,6 @@ class Lab:
         self.repo_id = ""
         self.ai_ready = True
 
-    # ------------------------------------------------------------------ helpers
     def codehunter(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         proc = subprocess.run([*hooks.codehunter_command(), *args], cwd=self.repo, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", env=self.env, timeout=180)
@@ -142,7 +124,6 @@ class Lab:
         return proc
 
     def write(self, name: str, text: str) -> None:
-        """Files are written the way Windows tools write them: a.py with a UTF-8 byte-order mark, b.py with CRLF line endings."""
         data = text.replace("\n", "\r\n").encode() if name == "b.py" else text.encode()
         with open(os.path.join(self.repo, name), "wb") as f:
             f.write((b"\xef\xbb\xbf" if name == "a.py" else b"") + data)
@@ -169,7 +150,7 @@ class Lab:
             from . import pipeline
             pipeline.shutdown_pool()
             pipeline.forget_runtimes()
-            gc.collect()                                              # let go of the database files before deleting them (Windows)
+            gc.collect()                                              # Release database files before Windows removes them.
         except Exception:
             pass
         if self.keep:
@@ -177,7 +158,6 @@ class Lab:
         else:
             shutil.rmtree(self.root, ignore_errors=True)
 
-    # ------------------------------------------------------------------ the Git engine
     def stages(self) -> str:
         proc = subprocess.run([*hooks.codehunter_command(), "selfcheck", "--offline"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", env=self.env, timeout=300)
@@ -204,14 +184,13 @@ class Lab:
         if not git:
             raise Skip("real git is not installed, so there is nothing to compare with (optional)")
         from .repo import repo_dirname
-        own = f"--git-dir={os.path.join(self.repo, repo_dirname())}"      # the repository is hunt's own folder: point git at it
+        own = f"--git-dir={os.path.join(self.repo, repo_dirname())}"
         fsck = subprocess.run([git, own, "fsck", "--strict"], cwd=self.repo, capture_output=True, text=True)
         expect(fsck.returncode == 0, "real `git fsck` rejects the repository codehunter wrote: " + (fsck.stderr or fsck.stdout).strip()[:300])
         theirs = subprocess.run([git, own, "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
         expect(theirs == self.head, f"real git reads HEAD as {theirs[:7]} but codehunter says {self.head[:7]}")
         return f"`git fsck --strict` is clean on the {repo_dirname()} folder and real git reads the same commit id"
 
-    # ------------------------------------------------------------------ the review, inside the Git commands
     def commit_and_status_report(self) -> str:
         out = self.first_commit_output
         expect("CodeHunter:" in out and "unused-import" in out and "a.py:1" in out,
@@ -227,7 +206,6 @@ class Lab:
         expect("CodeHunter:" not in quiet, "`status` reported findings for a clean working tree")
         return "`commit` and `status` report findings in the files you change, with no setup"
 
-    # ------------------------------------------------------------------ the review, offline
     def packages(self) -> str:
         import importlib
         missing = []
@@ -262,7 +240,7 @@ class Lab:
         expect(dups and dups[0].get("suggestion"), "the duplicate came with no suggested helper function")
         helper = dups[0]["suggestion"]
         expect(helper.get("verified"), "the suggested helper was not verified")
-        compile(helper["code"], "<helper>", "exec")                      # a helper that does not even compile would be useless
+        compile(helper["code"], "<helper>", "exec")
         shown = totals["confirmed"] + totals["unverified"]
         return f"3 files reviewed in {time.time() - started:.1f}s: {shown} findings; helper `{helper['name']}` compiles"
 
@@ -362,7 +340,6 @@ class Lab:
         return f"dashboard, API and webhook answered on port {port}; unsigned and foreign requests were refused"
 
     def own_server(self) -> str:
-        """Push the sample project to hunt's own server, clone it back, and compare the commit ids."""
         from . import server
         hosted = os.path.join(self.root, "hosted")
         settings = Settings(home=os.path.join(self.root, "home"), database_url="", llm="offline", embeddings="hash",
@@ -396,7 +373,6 @@ class Lab:
         if not self.ai_ready:
             raise Skip("needs the packages that are missing above")
 
-    # ------------------------------------------------------------------ optional parts (real settings)
     def real_model(self, real: Settings) -> str:
         from . import pipeline
         from .settings import ensure_local_url
@@ -427,12 +403,17 @@ class Lab:
     def redis_and_workers(self, real: Settings) -> str:
         from . import pipeline
         self.need_ai()
+        # An explicitly configured Redis URL makes an unavailable queue a failure, not a skip.
+        missing = Failure if os.environ.get("CODEHUNTER_REDIS_URL", "").strip() else Skip
         if not pipeline.broker_up(real.redis_url):
-            raise Skip(f"Redis is not running at {real.redis_url}, so reviews run in threads. To test the queue: start Redis, then `hunt worker`")
+            raise missing(f"Redis is not running at {real.redis_url}, so reviews run in threads. To test the queue: start Redis, then `hunt worker`\n"
+                          "In docker compose:  docker compose up -d redis")
         workers = pipeline.workers_online()
         if not workers:
-            raise Skip("Redis answers, but no worker is running. Open a second window and run: hunt worker")
+            raise missing("Redis answers, but no worker is running. Open a second window and run: hunt worker\n"
+                          "In docker compose:  docker compose up -d worker")
         store = pipeline.get_runtime(real).store
+        original, shared_copy = self.repo, self.copy_for_workers()
         try:
             started = time.time()
             try:
@@ -443,7 +424,23 @@ class Lab:
             expect(row["status"] == "done", f"the run ended as '{row['status']}'")
             return f"{info['queued']} files went through Redis to {len(workers)} worker(s) ({', '.join(workers)}) in {time.time() - started:.1f}s"
         finally:
+            self.repo = original
             store.forget_repo(self.repo_id)
+            if shared_copy and not self.keep:
+                shutil.rmtree(shared_copy, ignore_errors=True)
+
+    def copy_for_workers(self) -> str:
+        shared = os.environ.get("CODEHUNTER_SHARED_DIR", "").strip()
+        if not shared:
+            return ""
+        try:
+            folder = tempfile.mkdtemp(prefix="codehunter-selftest-", dir=shared)
+        except OSError as exc:
+            raise Failure(f"the workers can only see {shared}, and it cannot be written ({exc.strerror}).\n"
+                          "On a Linux server run, next to the compose file:  sudo mkdir -p repos && sudo chown 1000 repos") from None
+        os.chmod(folder, 0o755)                                       # Allow workers running as another user to read it.
+        self.repo = shutil.copytree(self.repo, os.path.join(folder, "project"))
+        return folder
 
     def postgres(self, real: Settings) -> str:
         from . import pipeline

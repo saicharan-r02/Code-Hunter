@@ -1,15 +1,3 @@
-"""stash: put uncommitted work on a shelf, get a clean tree, bring the work back later.
-
-A stash is made of ordinary commits, laid out exactly like git's so the two tools can read each
-other's stashes:
-
-    W  "WIP on main: 1a2b3c4 subject"      tree = tracked files as they are in the work tree
-    ├─ parent 1: HEAD when you stashed
-    ├─ parent 2: I  "index on main: ..."    tree = what was staged
-    └─ parent 3: U  "untracked files on main: ..."    (only with -u)
-
-``refs/stash`` points at the newest W; older stashes live in its reflog (stash@{1}, stash@{2}...).
-"""
 
 from __future__ import annotations
 
@@ -26,14 +14,11 @@ from .workflow import _three_way, apply_merge_result
 REF = "refs/stash"
 
 
-# ---------------------------------------------------------------- the stack
 def _stack(repo: Repository) -> list[tuple[str, str]]:
-    """[(commit, message)], newest first (stash@{0} is element 0)."""
     return [(new, msg) for _old, new, _who, msg in reversed(repo.read_reflog(REF))]
 
 
 def _pick(repo: Repository, spec: str | None) -> tuple[int, str, str]:
-    """'stash@{2}', '2' or None -> (position, commit, message)."""
     stack = _stack(repo)
     if not stack:
         raise GitError("No stash entries found.")
@@ -49,7 +34,6 @@ def _pick(repo: Repository, spec: str | None) -> tuple[int, str, str]:
 
 
 def _write_stack(repo: Repository, rows: list[tuple[str, str, str, str]]) -> None:
-    """Replace the reflog of refs/stash (rows are oldest first); keeps each 'old' id consistent."""
     path = os.path.join(repo.git_dir, "logs", REF)
     if not rows:
         repo.delete_ref(REF)
@@ -64,9 +48,7 @@ def _write_stack(repo: Repository, rows: list[tuple[str, str, str, str]]) -> Non
         f.write(rows[-1][1] + "\n")
 
 
-# ------------------------------------------------------------------ helpers
 def _worktree_flat(repo: Repository, index) -> dict[str, tuple[str, str]]:
-    """Tracked files as they are on disk now (files deleted from disk are left out)."""
     flat = {}
     for path in index.entries:
         full = repo.abs_path(path)
@@ -92,8 +74,7 @@ def _untracked_flat(repo: Repository, index) -> dict[str, tuple[str, str]]:
 
 
 def _wip_commit(repo: Repository, tree: str, parents: list[str], message: str) -> str:
-    """The stash commit itself. git writes its message WITHOUT a trailing newline; so do we,
-    which makes our stash commits byte-identical to git's."""
+    # Match Git's stash commit bytes, including its missing trailing newline.
     head = [f"tree {tree}"] + [f"parent {p}" for p in parents] + \
         [f"author {repo.identity('author')}", f"committer {repo.identity('committer')}"]
     return repo.objects.write("commit", ("\n".join(head) + "\n\n" + message).encode("utf-8", "surrogateescape"))
@@ -105,7 +86,6 @@ def _show_status() -> None:
     ns.func(ns)
 
 
-# ----------------------------------------------------------------- commands
 def push(repo: Repository, message: str | None, include_untracked: bool, quiet: bool) -> int:
     head = repo.head_sha()
     if not head:
@@ -129,7 +109,6 @@ def push(repo: Repository, message: str | None, include_untracked: bool, quiet: 
     stash = _wip_commit(repo, repo.write_tree_from_flat(worktree), parents, label)
     repo.update_ref(REF, stash, label)
 
-    # now make the tree clean again: tracked files back to HEAD (and untracked ones removed for -u)
     repo.apply_tree({**index.flat(), **worktree}, head_flat, index, force=True)
     repo.save_index(index)
     for path in untracked:
@@ -154,7 +133,7 @@ def apply(repo: Repository, spec: str | None, drop_after: bool, quiet: bool) -> 
     if index.conflicts:
         raise GitError("Cannot apply a stash in the middle of a merge: you have unmerged files")
 
-    # new (untracked) files must not collide with anything already there
+    # Refuse to overwrite existing paths when restoring untracked files.
     restored = repo.flatten_tree(repo.read_commit(stash.parents[2]).tree) if len(stash.parents) > 2 else {}
     for path in restored:
         if os.path.lexists(repo.abs_path(path)):
@@ -163,11 +142,11 @@ def apply(repo: Repository, spec: str | None, drop_after: bool, quiet: bool) -> 
     clean, conflicts = _three_way(repo, base, head_flat, theirs, "Updated upstream", "Stashed changes")
     apply_merge_result(repo, index, head_flat, clean, conflicts, "stash apply")
 
-    # git puts the stashed *changes* back in the work tree, unstaged. Only brand-new files stay staged.
+    # Restore tracked changes unstaged; only new files remain staged.
     for path in {p for p in clean if clean[p] != head_flat.get(p)} | {p for p in head_flat if p not in clean and p not in conflicts}:
         if path in head_flat:
             mode, blob = head_flat[path]
-            index.entries[path] = IndexEntry(path, blob, int(mode, 8))      # no stat data: "differs from disk"
+            index.entries[path] = IndexEntry(path, blob, int(mode, 8))      # Missing stat data forces a worktree check.
     repo.save_index(index)
     for path, (mode, blob) in restored.items():
         repo.write_worktree_file(path, mode, blob)

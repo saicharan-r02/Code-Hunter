@@ -1,4 +1,3 @@
-"""Command implementations. Each ``cmd_*`` takes parsed args and returns an exit code."""
 
 from __future__ import annotations
 
@@ -23,12 +22,11 @@ def open_repo() -> Repository:
 
 
 def rel_paths(repo: Repository, paths: list[str]) -> list[str]:
-    """Convert command-line paths (relative to cwd) into repo-relative paths."""
     result = []
     for p in paths:
         try:
             rel = os.path.relpath(os.path.abspath(p), repo.work_tree)
-        except ValueError:                       # Windows: a different drive can have no relative path
+        except ValueError:                       # Windows paths on different drives cannot be relativized.
             raise GitError(f"'{p}' is outside repository at '{repo.work_tree}'") from None
         if rel == ".":
             rel = ""
@@ -42,7 +40,6 @@ def short(sha: str) -> str:
     return sha[:7]
 
 
-# =========================================================== plumbing (stages)
 
 
 def cmd_init(args) -> int:
@@ -50,7 +47,7 @@ def cmd_init(args) -> int:
     os.makedirs(path, exist_ok=True)
     repo, created = Repository.init(path, branch=args.initial_branch)
     if os.path.basename(repo.git_dir) == ".git":
-        # CODEHUNTER_REPO_DIR=.git is the CodeCrafters mode: this exact line is what the CodeCrafters starter prints.
+        # Preserve CodeCrafters' expected initialization message.
         out("Initialized git directory" if created else "Reinitialized existing git directory")
     else:
         where = os.path.join(repo.work_tree, os.path.basename(repo.git_dir))
@@ -60,7 +57,7 @@ def cmd_init(args) -> int:
 
 def cmd_cat_file(args) -> int:
     repo = open_repo()
-    if len(args.objects) == 2:           # git cat-file <type> <object>
+    if len(args.objects) == 2:
         want, name = args.objects
         sha = repo.resolve(name)
         if want in ("commit", "tree") and repo.objects.read(sha)[0] != want:
@@ -90,7 +87,7 @@ def cmd_cat_file(args) -> int:
             for e in parse_tree(data):
                 out(format_tree_entry(e))
         else:
-            out_bytes(data)   # raw bytes: blobs must not gain a trailing newline
+            out_bytes(data)   # Preserve blob bytes without adding a newline.
     else:
         raise GitError("cat-file: one of -p, -t, -s, -e or '<type> <object>' is required")
     return 0
@@ -138,7 +135,7 @@ def cmd_write_tree(args) -> int:
     if index.entries and not args.worktree:
         out(repo.write_tree_from_flat(index.flat()))
     else:
-        # No staging area yet (e.g. the CodeCrafters tests): snapshot the directory.
+        # CodeCrafters may call write-tree before creating an index.
         out(repo.write_tree_from_directory())
     return 0
 
@@ -155,13 +152,10 @@ def cmd_commit_tree(args) -> int:
     return 0
 
 
-# ================================================================= porcelain
 
 
 def _collect_files(repo: Repository, index: Index, rel_dir: str,
                    tracked_dirs: set[str]) -> Iterator[str]:
-    """Files under rel_dir that `add` should consider (ignored files are skipped
-    unless already tracked)."""
     base = repo.abs_path(rel_dir) if rel_dir else repo.work_tree
     for e in sorted(os.scandir(base), key=lambda e: e.name):
         if is_dotgit(e.name):
@@ -171,6 +165,7 @@ def _collect_files(repo: Repository, index: Index, rel_dir: str,
             if repo.ignore.is_ignored(rel, True) and rel not in tracked_dirs:
                 continue
             yield from _collect_files(repo, index, rel, tracked_dirs)
+        # Keep tracked paths even if they are now ignored.
         elif rel in index.entries or not repo.ignore.is_ignored(rel, False):
             yield rel
 
@@ -197,7 +192,7 @@ def cmd_add(args) -> int:
             if os.path.isdir(full) and not os.path.islink(full):
                 for f in _collect_files(repo, index, rel, tracked_dirs):
                     _stage_file(repo, index, f)
-                prefix = rel + "/" if rel else ""      # stage deletions inside it too
+                prefix = rel + "/" if rel else ""
                 for p, e in list(index.entries.items()):
                     if p.startswith(prefix) and repo.file_state(e) == "deleted":
                         index.remove(p)
@@ -218,7 +213,6 @@ def cmd_add(args) -> int:
 
 
 def _change_rows(repo: Repository, old: dict, new: dict) -> list[tuple[str, int, int, bool]]:
-    """(path, inserted, deleted, binary) for every path that differs between two flat trees."""
     old_v, new_v = _tree_versions(repo, old), _tree_versions(repo, new)
     rows = []
     for path in sorted(old_v.keys() | new_v.keys()):
@@ -240,7 +234,7 @@ def cmd_commit(args) -> int:
         for p in sorted(index.conflicts):
             err(f"U\t{p}")
         raise GitError("Exiting because of an unresolved conflict.")
-    if args.all:                             # -a: stage modifications and deletions
+    if args.all:
         for p, e in list(index.entries.items()):
             state = repo.file_state(e, index.mtime_ns)
             if state == "deleted":
@@ -291,11 +285,11 @@ def cmd_commit(args) -> int:
             return 1
 
     if not getattr(args, "no_guard", False) and not merging:
-        from .guard import check_before_commit          # lazy: guard imports this module
+        from .guard import check_before_commit          # Avoid a circular import.
         check_before_commit(repo, base_flat)
     tree = repo.write_tree_from_flat(flat)
     author = None
-    if mid_pick:                              # a cherry-pick keeps the original author
+    if mid_pick:                              # Preserve the original author on cherry-picks.
         with open(pick_file) as f:
             author = repo.read_commit(f.read().strip()).author
     sha = repo.create_commit(tree, parents, message, author)
@@ -327,7 +321,7 @@ def cmd_commit(args) -> int:
     for path in sorted(base_flat.keys() - flat.keys()):
         out(f" delete mode {base_flat[path][0]} {path}")
     if not getattr(args, "no_review", False) and not merging:
-        from . import quickcheck                        # lazy: keeps `commit` quick when there is nothing to check
+        from . import quickcheck                        # Import only when the quick check is enabled.
         if quickcheck.enabled(repo):
             for line in quickcheck.commit_lines(repo, base_flat, flat):
                 out(line)
@@ -367,7 +361,6 @@ def _status(repo: Repository):
 
 
 def _upstream(repo: Repository, branch: str | None):
-    """(display name, ahead, behind) for the branch's upstream, if one is configured."""
     from .history import ahead_behind
     if not branch:
         return None
@@ -465,7 +458,6 @@ def cmd_status(args) -> int:
 
 
 def _walk_history(repo: Repository, starts: list[str] | str) -> Iterator[tuple[str, Commit]]:
-    """Commits reachable from ``starts``, newest committer date first."""
     if isinstance(starts, str):
         starts = [starts]
     heap, seen, counter = [], set(), 0
@@ -490,13 +482,11 @@ def _walk_history(repo: Repository, starts: list[str] | str) -> Iterator[tuple[s
 
 
 def _decorations(repo: Repository) -> dict[str, list[str]]:
-    """sha -> ref names pointing at it, formatted like git's '(HEAD -> main, tag: v1)'."""
     deco: dict[str, list[str]] = {}
     head_branch = repo.head_ref()
     for ref, sha in sorted(repo.list_refs("refs/").items()):
         if ref.startswith("refs/tags/"):
             label = "tag: " + ref[len("refs/tags/"):]
-            # an annotated tag decorates the commit it points to
             try:
                 sha = repo.peel(sha, "commit")
             except GitError:
@@ -513,7 +503,7 @@ def _decorations(repo: Repository) -> dict[str, list[str]]:
     head = repo.head_sha()
     if head and head_branch is None:
         deco.setdefault(head, []).insert(0, "HEAD")
-    for names in deco.values():                    # git lists 'HEAD ->' first
+    for names in deco.values():
         names.sort(key=lambda n: not n.startswith("HEAD"))
     return deco
 
@@ -537,7 +527,6 @@ def _print_commit(sha: str, commit: Commit, oneline: bool = False,
 
 
 def _log_filter(args):
-    """A predicate for `log --author/--grep/--since/--until/--merges/--no-merges`, or None if none was given."""
     import re
     flags = re.IGNORECASE if args.regexp_ignore_case else 0
     try:
@@ -547,7 +536,7 @@ def _log_filter(args):
         raise GitError(f"invalid regular expression: {e}") from None
     since = until = None
     if args.since or args.until:
-        from .toolkit import parse_since             # lazy: toolkit imports this module
+        from .toolkit import parse_since             # Avoid a circular import.
         since = parse_since(args.since) if args.since else None
         until = parse_since(args.until) if args.until else None
     if not (authors or greps or since is not None or until is not None or args.merges or args.no_merges):
@@ -576,7 +565,7 @@ def cmd_log(args) -> int:
         starts = []
         for sha in repo.list_refs("refs/").values():
             try:
-                starts.append(repo.peel(sha, "commit"))   # tags may point at non-commits
+                starts.append(repo.peel(sha, "commit"))
             except GitError:
                 pass
         if repo.head_sha():
@@ -604,7 +593,7 @@ def cmd_log(args) -> int:
         if args.max_count is not None and shown >= args.max_count:
             break
         shown += 1
-        if template is not None:                      # one custom line per commit, like git
+        if template is not None:
             out(render(template, sha, commit, deco))
             if sha in reviews:
                 out(f"CodeHunter: {reviews[sha]}")
@@ -627,7 +616,6 @@ def _tree_versions(repo: Repository, flat: dict) -> dict[str, diffmod.Version]:
 
 
 def _worktree_versions(repo: Repository, index: Index) -> dict[str, diffmod.Version]:
-    """Index entries as they currently exist on disk (missing files are omitted)."""
     versions = {}
     for p, e in index.entries.items():
         full = repo.abs_path(p)
@@ -669,7 +657,6 @@ def cmd_diff(args) -> int:
         new_v = _worktree_versions(repo, index)
     else:
         old_v, new_v = _tree_versions(repo, index.flat()), _worktree_versions(repo, index)
-        # A tracked file missing from disk shows as deleted; _worktree_versions omits it.
 
     old_v = {p: v for p, v in old_v.items() if wanted(p)}
     new_v = {p: v for p, v in new_v.items() if wanted(p)}
@@ -742,7 +729,7 @@ def cmd_branch(args) -> int:
             out(f"Deleted branch {name} (was {short(sha)}).")
         return 0
 
-    if args.move:                                   # -m [old] new
+    if args.move:
         old, new = (current, args.names[0]) if len(args.names) == 1 else tuple(args.names[:2])
         if not old or not new or len(args.names) not in (1, 2):
             raise GitError("branch -m: expected [<old-name>] <new-name>")
@@ -755,14 +742,14 @@ def cmd_branch(args) -> int:
         if sha:
             history = repo.read_reflog(f"refs/heads/{old}")
             repo.delete_ref(f"refs/heads/{old}")
-            for o, n, _who, m in history:                    # the log follows the branch
+            for o, n, _who, m in history:                    # Keep reflog history with the renamed branch.
                 repo.append_reflog(f"refs/heads/{new}", o, n, m)
             repo.update_ref(f"refs/heads/{new}", sha, f"Branch: renamed refs/heads/{old} to refs/heads/{new}")
         if old == current:
             repo.write_symbolic_ref("HEAD", f"refs/heads/{new}")
         return 0
 
-    if args.names:                                  # create
+    if args.names:
         name = args.names[0]
         check_ref_name(f"refs/heads/{name}")
         if repo.read_ref(f"refs/heads/{name}"):
@@ -771,11 +758,11 @@ def cmd_branch(args) -> int:
         repo.update_ref(f"refs/heads/{name}", start)
         return 0
 
-    rows: list[tuple[str, str, str | None]] = []   # (label, marker, sha)
+    rows: list[tuple[str, str, str | None]] = []
     if not args.remotes or args.all:
         names = sorted(n[len("refs/heads/"):] for n in repo.list_refs("refs/heads/"))
         if current and current not in names:
-            names.append(current)                  # unborn branch still shows up as current
+            names.append(current)                  # Show the current unborn branch.
             names.sort()
         rows += [(n, "* " if n == current else "  ", repo.read_ref(f"refs/heads/{n}"))
                  for n in names]
@@ -797,14 +784,9 @@ def cmd_branch(args) -> int:
 
 def _check_no_local_changes(repo: Repository, index: Index, old: dict, new: dict,
                             verb: str, only: set | None = None) -> None:
-    """Abort if moving from ``old`` to ``new`` would overwrite uncommitted work.
-
-    Paths identical in both trees are left alone (their local edits simply carry
-    over); only paths that actually change are checked - exactly git's rule.
-    """
     paths = only if only is not None else \
         {p for p in old.keys() | new.keys() if old.get(p) != new.get(p)}
-    for path in paths:                       # hostile tree? say so before anything else
+    for path in paths:                       # Validate paths before examining local state.
         if path in new:
             validate_path(path)
     conflicts = []
@@ -816,7 +798,7 @@ def _check_no_local_changes(repo: Repository, index: Index, old: dict, new: dict
             if dirty:
                 conflicts.append(path)
         elif path in new and os.path.lexists(repo.abs_path(path)):
-            conflicts.append(path)                    # an untracked file is in the way
+            conflicts.append(path)
     if conflicts:
         listing = "\n".join("\t" + p for p in sorted(conflicts))
         advice = ("switch branches" if verb == "checkout" else verb)
@@ -845,13 +827,12 @@ def _switch_to(repo: Repository, sha: str, branch: str | None, log: bool = True)
 
 def switch_to_target(repo: Repository, target: str | None, new_branch: str | None = None,
                      quiet: bool = False) -> int:
-    """Shared by ``checkout`` and ``switch``: move HEAD to a branch or commit."""
     say = (lambda _t: None) if quiet else err
     if new_branch:
         check_ref_name(f"refs/heads/{new_branch}")
         if repo.read_ref(f"refs/heads/{new_branch}"):
             raise GitError(f"a branch named '{new_branch}' already exists")
-        if not repo.head_sha() and not target:        # unborn: only HEAD moves
+        if not repo.head_sha() and not target:        # An unborn branch only changes HEAD.
             repo.write_symbolic_ref("HEAD", f"refs/heads/{new_branch}")
             say(f"Switched to a new branch '{new_branch}'")
             return 0
@@ -888,7 +869,6 @@ def cmd_checkout(args) -> int:
     paths = list(args.paths or [])
     target = args.target
     if target and not paths:
-        # `checkout <name>`: a branch or commit if it resolves to one, else a file to restore.
         try:
             repo.resolve_commit(target)
         except GitError:
@@ -944,7 +924,6 @@ def cmd_ls_files(args) -> int:
 
 
 def _abbrev_ref(repo: Repository, name: str) -> str:
-    """The short, human name of a ref: HEAD -> main, refs/tags/v1 -> v1."""
     if name in ("HEAD", "@"):
         return repo.current_branch() or "HEAD"
     for prefix in ("refs/heads/", "refs/tags/", "refs/remotes/"):
@@ -976,7 +955,6 @@ def cmd_rev_parse(args) -> int:
 
 
 def fsck(repo: Repository) -> tuple[list[str], list[str], int]:
-    """Check every object and ref. Returns (error messages, 'dangling ...' lines, objects checked)."""
     store = repo.objects
     errors: list[str] = []
     referenced: set[str] = set()

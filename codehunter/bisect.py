@@ -1,15 +1,3 @@
-"""bisect: find the commit that broke something by binary search through history.
-
-You say "this commit is bad, that older one was good"; codehunter checks out a commit halfway between
-them, you (or a script) say good/bad, and the range halves until one commit is left.
-
-    hunt bisect start <bad> <good>     begin (or: start, then `bad` / `good`)
-    hunt bisect good | bad | skip      judge the commit that is checked out
-    hunt bisect run <command...>       let a command judge: exit 0 = good, 1-127 = bad, 125 = skip
-    hunt bisect reset                  go back to where you started
-
-The state lives in .hunt/BISECT_START, .hunt/BISECT_LOG and refs/bisect/*.
-"""
 
 from __future__ import annotations
 
@@ -25,7 +13,7 @@ from .repo import Repository
 from .util import err, out
 
 START, LOG = "BISECT_START", "BISECT_LOG"
-_BIG = 20000            # beyond this, pick from the first-parent chain: still correct, just less even
+_BIG = 20000            # Use the faster first-parent approximation above this size.
 
 
 def _path(repo: Repository, name: str) -> str:
@@ -47,7 +35,6 @@ def _clear_refs(repo: Repository) -> None:
 
 
 class Verdicts:
-    """What has been decided so far: one bad commit, any number of good and skipped ones."""
 
     def __init__(self, repo: Repository):
         refs = repo.list_refs("refs/bisect/")
@@ -57,7 +44,6 @@ class Verdicts:
 
 
 def estimate_steps(total: int) -> int:
-    """git's own estimate of how many more good/bad answers will be needed."""
     if total < 3:
         return 0
     n = total.bit_length() - 1
@@ -70,15 +56,9 @@ def _plural(n: int, word: str) -> str:
 
 
 def _midpoint(repo: Repository, candidates: set[str], bad: str, skip: set[str]):
-    """Choose the commit that splits ``candidates`` most evenly.
-
-    A commit's *weight* is how many candidates are its ancestors (itself included). Testing a
-    commit of weight w settles either w commits (if good) or total-w (if bad), so the best pick
-    has weight closest to total/2. Returns (commit, weight) or None if only skipped ones remain.
-    """
     total = len(candidates)
-    order = topo_order(repo, candidates)                      # parents first
-    if total > _BIG:                                          # keep memory sane on huge ranges
+    order = topo_order(repo, candidates)
+    if total > _BIG:                                          # Avoid retaining all candidate histories.
         chain, c = [], bad
         while c in candidates:
             chain.append(c)
@@ -98,15 +78,13 @@ def _midpoint(repo: Repository, candidates: set[str], bad: str, skip: set[str]):
         weights = {c: b.bit_count() for c, b in bits.items()}
     in_range = {c: [p for p in repo.read_commit(c).parents if p in candidates] for c in order}
     if not skip:
-        # git's shortcut: the first commit (merges first, then single-parent ones, each in
-        # oldest-first order) whose weight is within one of half the range. Commits with no
-        # parent inside the range are never taken by the shortcut.
+        # Keep the shortcut inside the candidate range.
         for group in ([c for c in order if len(in_range[c]) >= 2], [c for c in order if len(in_range[c]) == 1]):
             for c in group:
                 if abs(2 * weights[c] - total) <= 1 and c != bad:
                     return c, weights[c]
     best, best_distance = None, -1
-    for c in order:                                           # otherwise the first with the best split
+    for c in order:
         if c == bad or c in skip:
             continue
         distance = min(weights[c], total - weights[c])
@@ -140,9 +118,6 @@ def _report_first_bad(repo: Repository, sha: str) -> None:
 
 
 def step(repo: Repository) -> str:
-    """Look at the verdicts so far and either check out the next commit to test or report the answer.
-
-    Returns "waiting", "testing", "found" or "stuck" (only skipped commits left)."""
     v = Verdicts(repo)
     if not v.bad and not v.good:
         out("status: waiting for both good and bad commits")
@@ -160,7 +135,7 @@ def step(repo: Repository) -> str:
         if v.bad in ancestors(repo, g) and g != v.bad:
             raise GitError(f"The merge base {short(v.bad)} is bad.\nThis means the bug has been fixed between "
                            f"{short(v.bad)} and [{short(g)}].\n(Did you mix up good and bad?)")
-        if g not in from_bad:                                 # the fork point must be tested first
+        if g not in from_bad:
             for m in merge_bases(repo, v.bad, g):
                 if m not in v.good and m not in v.skip:
                     return _checkout_for_testing(repo, m, 0, 0, "Bisecting: a merge base must be tested")
@@ -194,7 +169,6 @@ def _checkout_for_testing(repo: Repository, sha: str, total: int, weight: int,
     return "testing"
 
 
-# ----------------------------------------------------------------- commands
 def _mark(repo: Repository, kind: str, revs: list[str]) -> None:
     if not revs:
         revs = ["HEAD"]
@@ -217,7 +191,7 @@ def _start(repo: Repository, revs: list[str]) -> str:
         with open(_path(repo, START), "w", newline="\n") as f:
             f.write((branch or repo.head_sha()) + "\n")
     else:
-        _clear_refs(repo)                                      # `start` again: begin a fresh search
+        _clear_refs(repo)
     with open(_path(repo, LOG), "w", newline="\n") as f:
         f.write("")
     _log(repo, "hunt bisect start" + "".join(f" {r}" for r in revs))
@@ -297,7 +271,7 @@ def cmd_bisect(args) -> int:
     if action in ("good", "old", "bad", "new", "skip"):
         kind = {"old": "good", "new": "bad"}.get(action, action)
         _mark(repo, kind, rest)
-        return 2 if step(repo) == "stuck" else 0        # git also exits 2 when it cannot narrow further
+        return 2 if step(repo) == "stuck" else 0        # Match git's exit code when the range cannot be narrowed.
     if action == "run":
         return _run(repo, rest)
     if action == "log":

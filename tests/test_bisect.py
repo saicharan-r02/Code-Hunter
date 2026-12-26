@@ -1,4 +1,3 @@
-"""bisect, driven step by step next to real git: same commits picked, same messages, same culprit."""
 
 import os
 
@@ -6,14 +5,11 @@ from helpers import Twin
 
 
 def plain(text: bytes) -> bytes:
-    """Newer git quotes the terms in its messages ("is the first 'bad' commit", "running '/path'"), older git does not.
-    Comparing the two without the quotes tests the words and the numbers, which is what matters."""
     return text.replace(b"'", b"")
 
 
 class BisectTests(Twin):
     def history(self, count=12, bug_from=7):
-        """count commits; from commit `bug_from` on, state.txt says BUG."""
         for i in range(1, count + 1):
             self.put("counter.txt", f"{i}\n")                    # so every commit changes something
             self.commit("state.txt", "BUG\n" if i >= bug_from else f"fine {i}\n", f"commit {i}")
@@ -24,7 +20,6 @@ class BisectTests(Twin):
             return "BUG" in f.read()
 
     def drive(self, first_args, skip_when=None):
-        """Answer good/bad from the work tree after every step; return the final stdout of each tool."""
         mine, theirs = self.both("bisect", "start", *first_args)
         self.assertEqual(plain(mine.stdout), plain(theirs.stdout))
         steps = 0
@@ -49,7 +44,6 @@ class BisectTests(Twin):
         self.assertLessEqual(steps, 4)                                   # ~log2(12)
 
     def test_every_possible_culprit_is_found(self):
-        """Run the whole search for each position of the first bad commit, against git."""
         for bug_from in (2, 5, 9, 11, 12):
             with self.subTest(bug_from=bug_from):
                 self.setUp()
@@ -67,7 +61,6 @@ class BisectTests(Twin):
         self.assertEqual(self.seen(self.a, "rev-parse", "HEAD"), self.seen(self.b, "rev-parse", "HEAD"))
 
     def search(self, tool, cwd, first_args, skip=(), bug=None):
-        """Run a whole bisect with one tool, answering from *its own* checkout; return the culprit sha."""
         run = self.pg if tool == "codehunter" else self.git
         bug = bug or self.is_bug_here
         run("bisect", "start", *first_args, cwd=cwd)
@@ -93,7 +86,6 @@ class BisectTests(Twin):
             (self.pg if tool == "codehunter" else self.git)("bisect", "reset", cwd=cwd)
 
     def test_skipping_next_to_the_boundary_leaves_two_suspects_like_git(self):
-        """Commit 7 untestable, 6 good, 8 bad: the culprit is 7 or 8. git exits 2 and lists both; so do we."""
         self.history(12, bug_from=8)
         for tool, cwd in (("codehunter", self.a), ("git", self.b)):
             run = self.pg if tool == "codehunter" else self.git

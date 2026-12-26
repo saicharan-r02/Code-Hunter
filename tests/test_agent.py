@@ -1,5 +1,3 @@
-"""The LangGraph review agent, offline and with a (fake) local language model that records what it is asked."""
-
 import os
 import sys
 import unittest
@@ -17,7 +15,7 @@ from codehunter import agent as agent_mod                               # noqa: 
 from codehunter import indexer                                          # noqa: E402
 from codehunter.agent import ReviewAgent, summarize                     # noqa: E402
 from codehunter.settings import RemoteModelRefused, Settings, ensure_local_url   # noqa: E402
-from codehunter.embeddings import HashingEmbedder                       # noqa: E402
+from codehunter.embeddings import HashingEmbedder, make_embedder        # noqa: E402
 from codehunter.llm import extract_json, make_chat_model                # noqa: E402
 from codehunter.rollup import project_rollup, slice_for                 # noqa: E402
 from codehunter.store import Store                                      # noqa: E402
@@ -61,7 +59,6 @@ CLEAN = "def hello():\n    return 'hi'\n\n\nprint(hello())\n"
 
 
 class FakeModel(SimpleChatModel):
-    """Answers by looking at the system prompt, and remembers every prompt it saw."""
     handlers: Any = None
     seen: Any = None
     model: str = "fake-coder"
@@ -188,7 +185,7 @@ class Offline(AgentBase):
 class WithModel(AgentBase):
     def test_model_can_dismiss_a_false_alarm_and_its_reason_is_kept(self):
         def judge(user):
-            self.assertIn("unused_total", user)                         # the code around the finding is in the prompt
+            self.assertIn("unused_total", user)
             self.assertIn("File: report.py", user)
             ids = [int(line.split()[1].rstrip(":")) for line in user.splitlines() if line.startswith("id ")]
             names = {int(line.split()[1].rstrip(":")): line for line in user.splitlines() if line.startswith("id ")}
@@ -205,8 +202,6 @@ class WithModel(AgentBase):
         self.assertGreaterEqual(got["counts"]["dismissed"], 1)
 
     def test_a_model_cannot_make_an_unused_import_or_variable_disappear(self):
-        """A small model once said "false alarm" to every finding of a file, including an unused import. Those two kinds are
-        facts read from the syntax tree, so the model's doubt is shown (as unverified) but the finding stays."""
         def judge(user):
             ids = [int(line.split()[1].rstrip(":")) for line in user.splitlines() if line.startswith("id ")]
             verdicts = [{"id": i, "real": False, "reason": "looks fine"} for i in ids]
@@ -219,7 +214,7 @@ class WithModel(AgentBase):
         for f in by_kind["unused-import"] + by_kind["unused-variable"]:
             self.assertEqual(f["verdict"], "unverified")
             self.assertEqual(f["reason"], "the model doubts this, but the analyser is certain: looks fine")
-        self.assertEqual({f["verdict"] for f in by_kind["dead-function"]}, {"dismissed"})   # a guess about use stays the model's call
+        self.assertEqual({f["verdict"] for f in by_kind["dead-function"]}, {"dismissed"})
         self.assertGreaterEqual(got["counts"]["unverified"], 3)
 
     def test_model_can_decide_a_duplicate_is_not_worth_extracting(self):
@@ -337,6 +332,18 @@ class KeepingCodeLocal(unittest.TestCase):
 
     def test_auto_without_a_server_is_offline_not_an_error(self):
         self.assertIsNone(make_chat_model(Settings(llm="auto", ollama_url="http://127.0.0.1:9")))
+
+    def test_auto_without_the_ollama_container_uses_the_built_in_rules(self):
+        url = "http://no-such-host.invalid:11434"
+        self.assertIsNone(make_chat_model(Settings(llm="auto", ollama_url=url)))
+        self.assertIsInstance(make_embedder(Settings(embeddings="auto", ollama_url=url)), HashingEmbedder)
+
+    def test_asking_for_ollama_by_name_still_fails_when_it_cannot_be_found(self):
+        url = "http://no-such-host.invalid:11434"
+        with self.assertRaises(RemoteModelRefused):
+            make_chat_model(Settings(llm="ollama", ollama_url=url))
+        with self.assertRaises(RemoteModelRefused):
+            make_embedder(Settings(embeddings="ollama", ollama_url=url))
 
     def test_extract_json_is_forgiving(self):
         self.assertEqual(extract_json('Sure!\n```json\n{"a": 1}\n```'), {"a": 1})

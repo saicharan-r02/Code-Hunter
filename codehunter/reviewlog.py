@@ -1,9 +1,3 @@
-"""What the stored reviews say about a commit, so ``show`` and ``log --reviews`` can answer from history.
-
-A review is filed under the commit it checked. This module only reads: it never creates a database, never starts a
-model and never contacts Redis. If nothing has been reviewed yet, it returns nothing and the Git command prints
-exactly what it always printed.
-"""
 
 from __future__ import annotations
 
@@ -17,7 +11,7 @@ def _open_store(settings: Settings):
     from .store import Store
     url = settings.db_url
     if url.startswith("sqlite:///") and not os.path.isfile(url[len("sqlite:///"):]):
-        return None                                       # nothing has ever been reviewed on this computer
+        return None
     return Store(url)
 
 
@@ -30,8 +24,6 @@ def _line(report: dict) -> str:
 
 
 def reviews_by_commit(repo, limit: int = 200, settings: Settings | None = None, only: str | None = None) -> dict[str, str]:
-    """{commit id: one-line summary} for this repository's latest review of each commit. {} if none exist.
-    ``only`` limits the answer to one commit (and skips building the other reports)."""
     try:
         from .report import run_report
         store = _open_store(settings or Settings.from_env())
@@ -40,7 +32,7 @@ def reviews_by_commit(repo, limit: int = 200, settings: Settings | None = None, 
         try:
             repo_id = indexer.repo_id_for(repo)
             found: dict[str, str] = {}
-            for row in store.runs(repo_id, limit):            # newest first: the first one seen for a commit wins
+            for row in store.runs(repo_id, limit):            # Keep the newest completed run for each commit.
                 if row["commit_sha"] in found or row["status"] not in ("done", "done-with-errors"):
                     continue
                 if only and row["commit_sha"] != only:
@@ -57,5 +49,4 @@ def reviews_by_commit(repo, limit: int = 200, settings: Settings | None = None, 
 
 
 def review_of(repo, sha: str, settings: Settings | None = None) -> str | None:
-    """The summary line for one commit, or None if it has not been reviewed."""
     return reviews_by_commit(repo, settings=settings, only=sha).get(sha)

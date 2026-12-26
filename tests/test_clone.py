@@ -1,4 +1,3 @@
-"""clone and packfile handling, verified against git's own http-backend."""
 
 import filecmp
 import os
@@ -9,7 +8,6 @@ from helpers import GitTestCase
 
 
 class CloneFixture(GitTestCase):
-    """A real-git repository with history deep enough to produce delta chains."""
 
     def make_source(self):
         src = self.real_repo("srcwork")
@@ -22,7 +20,7 @@ class CloneFixture(GitTestCase):
         os.symlink("big.txt", os.path.join(src, "link"))
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "initial")
-        for i in range(15):                                  # small edits => great delta bases
+        for i in range(15):                                  # Small edits exercise delta compression.
             self.tick()
             lines = big.splitlines(True)
             lines[i * 7] = f"edited in revision {i}\n"
@@ -66,28 +64,24 @@ class CloneTests(CloneFixture):
             dest = os.path.join(self.tmp, "dest")
             self.pg("clone", f"{srv.url}/repo.git", dest, cwd=self.tmp)
 
-            self.assertFsckClean(dest)                       # every object valid and reachable
+            self.assertFsckClean(dest)
             self.assertEqual(self.git_out("status", "--porcelain", cwd=dest), "")
             self.assertEqual(self.git_out("rev-parse", "HEAD", cwd=dest),
                              self.git_out("rev-parse", "main", cwd=self.bare))
             self.assertEqual(self.git_out("log", "--format=%H %s", cwd=dest),
                              self.git_out("log", "--format=%H %s", "main", cwd=self.bare))
-            # all branches, as remote-tracking refs
             self.assertEqual(self.git_out("rev-parse", "origin/dev", cwd=dest),
                              self.git_out("rev-parse", "dev", cwd=self.bare))
-            # tags, including the annotated tag *object* (not just its commit)
             for tag in ("light", "annotated"):
                 self.assertEqual(self.git_out("rev-parse", f"refs/tags/{tag}", cwd=dest),
                                  self.git_out("rev-parse", f"refs/tags/{tag}", cwd=self.bare))
             self.assertEqual(self.git_out("cat-file", "-t", "annotated", cwd=dest).strip(), "tag")
-            # working tree is byte-identical, modes and symlinks included
             cmp = filecmp.dircmp(self.work, dest, ignore=[".git"])
             self.assertEqual(cmp.diff_files + cmp.left_only + cmp.right_only, [])
             self.assertTrue(os.access(os.path.join(dest, "run.sh"), os.X_OK))
             self.assertEqual(os.readlink(os.path.join(dest, "link")), "big.txt")
             self.assertEqual(self.git_out("ls-files", "-s", cwd=dest),
                              self.git_out("ls-files", "-s", cwd=self.work))
-            # config lets git know where we came from
             self.assertEqual(self.git_out("config", "remote.origin.url", cwd=dest).strip(),
                              f"{srv.url}/repo.git")
             self.assertIn("up to date with 'origin/main'", self.git_out("status", cwd=dest))

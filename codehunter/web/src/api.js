@@ -1,4 +1,3 @@
-// All traffic goes to the same server that served this page, so code never leaves your machine.
 export class ApiError extends Error {
   constructor(status, message) {
     super(message);

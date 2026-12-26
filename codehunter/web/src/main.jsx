@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/bricolage-grotesque/standard.css";
-import "@fontsource-variable/spline-sans-mono";
+import "@fontsource-variable/anybody/standard.css";
+import "@fontsource-variable/recursive/mono.css";
 import "./styles.css";
 import { applyTheme, getTheme } from "./theme.js";
 import App from "./App.jsx";

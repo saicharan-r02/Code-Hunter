@@ -1,33 +1,17 @@
-"""Offline "extract a helper function" suggestions for duplicated Python blocks (no model needed).
-
-Given the same block of code in two or more places, this works out what differs between the copies and turns
-exactly those differences into parameters (anti-unification):
-
-* literals that differ (numbers, strings)              -> parameters
-* a variable that is only *read* and differs           -> a parameter
-* a local variable that is renamed consistently         -> not a parameter (it is internal to the block)
-* a value the block computes and the code afterwards uses -> returned by the helper
-* variables of the surrounding function that the block reads -> passed in
-
-Anything it cannot do safely (the copies differ in operators or structure, early ``return`` in the middle of
-the block, ``yield``/``await``, ``break`` outside a loop of the block) gives ``None`` and the caller falls back
-to a plain "these blocks are duplicates" report or to a model-written suggestion. Every suggestion is
-checked: the helper and each rewritten file must compile.
-"""
-
 from __future__ import annotations
 
 import ast
 import builtins
+import copy
 import io
+import json
 import keyword
 import textwrap
 import tokenize
 
-VERSION = 2          # bump when suggestions change, so cached ones are rewritten
+VERSION = 3          # bump when suggestions change, so cached ones are rewritten
 
 _SKIP = {tokenize.COMMENT, tokenize.NL, tokenize.ENDMARKER}
-_FSTRING = {getattr(tokenize, n) for n in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END") if hasattr(tokenize, n)}
 _LAYOUT = {tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT}
 
 
@@ -53,7 +37,6 @@ def _stmt_lists(tree: ast.AST):
 
 
 def expand_to_statements(tree: ast.Module, start: int, end: int):
-    """Grow [start, end] to whole sibling statements. Returns (start, end, statements, enclosing_scope) or None."""
     best = None
     for owner, lst in _stmt_lists(tree):
         hit = [s for s in lst if _stmt_range(s)[0] <= end and _stmt_range(s)[1] >= start]
@@ -99,8 +82,6 @@ def _module_level_names(tree: ast.Module) -> set[str]:
 
 
 class _Flow(ast.NodeVisitor):
-    """Walks code in the order Python runs it, noting names that are read before anything assigned them."""
-
     def __init__(self):
         self.defined: set[str] = set()
         self.free: set[str] = set()
@@ -195,7 +176,6 @@ class _Flow(ast.NodeVisitor):
 
 
 def _free_reads(stmts: list[ast.stmt]) -> set[str]:
-    """Names the block reads that something *before* it must have provided."""
     flow = _Flow()
     for stmt in stmts:
         flow.visit(stmt)
@@ -203,7 +183,7 @@ def _free_reads(stmts: list[ast.stmt]) -> set[str]:
 
 
 def _unsafe(stmts: list[ast.stmt]) -> bool:
-    """Control flow that would change meaning if the block moved into its own function."""
+    # Reject constructs whose scope or control flow would change after extraction.
     def walk(node, in_loop):
         if isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await)):
             return True
@@ -226,9 +206,61 @@ def _unsafe(stmts: list[ast.stmt]) -> bool:
 
 def _tokens(text: str) -> list[tokenize.TokenInfo] | None:
     try:
-        return [t for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type not in _SKIP]
+        raw = [t for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type not in _SKIP]
     except (tokenize.TokenError, IndentationError, SyntaxError):
         return None
+    # Reassemble tokenized f-strings consistently across Python versions.
+    lines = text.split("\n")
+    out, depth, opened = [], 0, None
+    for t in raw:
+        kind = tokenize.tok_name[t.type]
+        if kind == "FSTRING_START":
+            opened = opened if depth else t
+            depth += 1
+        elif kind == "FSTRING_END":
+            depth -= 1
+            if not depth:
+                (r1, c1), (r2, c2) = opened.start, t.end
+                part = lines[r1 - 1:r2]
+                part[-1] = part[-1][:c2]
+                part[0] = part[0][c1:]
+                out.append(tokenize.TokenInfo(tokenize.STRING, "\n".join(part), opened.start, t.end, opened.line))
+        elif not depth:
+            out.append(t)
+    return out
+
+
+def _is_fstring(literal: str) -> bool:
+    return "f" in literal[:literal.find(literal[-1])].lower()
+
+
+def _pieces(literal: str):
+    try:
+        node = ast.parse(literal, mode="eval").body
+    except (SyntaxError, ValueError):
+        return None
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value], []
+    if not isinstance(node, ast.JoinedStr):
+        return None
+    texts, values = [""], []
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            texts[-1] += part.value
+        else:
+            values.append(part)
+            texts.append("")
+    return texts, values
+
+
+def _renamed(node: ast.AST, names: dict[str, str]) -> str | None:
+    node = copy.deepcopy(node)
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            if n.id not in names and n.id in names.values():
+                return None
+            n.id = names.get(n.id, n.id)
+    return ast.dump(node)
 
 
 def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
@@ -257,11 +289,10 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
     if any(len(b["toks"]) != n for b in blocks) or any(_unsafe(b["stmts"]) for b in blocks):
         return None
 
-    # a block that is one whole top-level function in every copy is merged into one shared function
     whole_fn = all(len(b["stmts"]) == 1 and isinstance(b["stmts"][0], ast.FunctionDef) and b["stmts"][0] in b["tree"].body for b in blocks)
 
-    # ---- where do the copies differ? every differing position belongs to a "slot"
     slots: dict[tuple, list[int]] = {}
+    fstrings: list[tuple[int, tuple]] = []                   # looked at below: their {...} parts read variables
     for i in range(n):
         column = [b["toks"][i] for b in blocks]
         kinds = {t.type for t in column}
@@ -271,8 +302,9 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
         strings = tuple(t.string for t in column)
         if kind in _LAYOUT or len(set(strings)) == 1:
             continue
-        if kind in _FSTRING:
-            return None
+        if kind == tokenize.STRING and any(_is_fstring(s) for s in strings):
+            fstrings.append((i, strings))
+            continue
         if kind == tokenize.NAME:
             if whole_fn and i == 1:
                 continue                                     # the functions' own names may differ
@@ -282,7 +314,6 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
             return None                                      # an operator or other structure differs: not a parameter
         slots.setdefault(strings, []).append(i)
 
-    # ---- which names does the block bind, and which must the caller provide?
     tree1 = ast.parse(first["text"])
     bound = _bound_names(tree1.body)
     builtin = set(dir(builtins))
@@ -298,7 +329,7 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
         kind = first["toks"][positions[0]].type
         if kind == tokenize.NAME:
             if strings[0] in bound and strings[0] not in free:
-                continue                                      # a local variable renamed consistently: internal to the block
+                continue
             params.append({"name": strings[0], "args": list(strings), "pos": positions[0]})
             continue
         i = positions[0]
@@ -312,13 +343,49 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
         params.append({"name": name, "args": list(strings), "pos": positions[0]})
         for pos in positions:
             replace_by[pos] = name
-    for name in sorted(needed - {p["name"] for p in params}):      # read by the block, spelled the same in every copy
-        where = next(i for i, t in enumerate(first["toks"]) if t.string == name)
+    # Keep formatted expressions inside the helper; evaluating them at the call site can change behavior.
+    renames = [{s[k]: s[0] for s, pos in slots.items() if first["toks"][pos[0]].type == tokenize.NAME} for k in range(len(blocks))]
+    text_params: dict[tuple, str] = {}
+    for i, strings in fstrings:
+        pieces = [_pieces(s) for s in strings]
+        if any(p is None or len(p[1]) != len(pieces[0][1]) for p in pieces):
+            return None
+        for part, value in enumerate(pieces[0][1]):          # every {...} must be the same in every copy
+            seen = {_renamed(p[1][part], renames[k]) for k, p in enumerate(pieces)}
+            if None in seen or len(seen) != 1:
+                return None
+        parts, changed = [], False
+        for j in range(len(pieces[0][0])):
+            column = tuple(p[0][j] for p in pieces)
+            if len(set(column)) == 1:
+                parts.append(ast.Constant(column[0]))
+            else:
+                if column not in text_params:
+                    name, k = "label", 2
+                    while name in taken or any(p["name"] == name for p in params):
+                        name, k = f"label_{k}", k + 1
+                    text_params[column] = name
+                    params.append({"name": name, "args": [json.dumps(c, ensure_ascii=False) for c in column], "pos": i})
+                parts.append(ast.FormattedValue(ast.Name(text_params[column], ast.Load()), -1, None))
+                changed = True
+            if j < len(pieces[0][1]):
+                parts.append(pieces[0][1][j])
+        if changed:                                          # if only local names differ, copy 1's text already fits
+            try:
+                joined = ast.JoinedStr([p for p in parts if not (isinstance(p, ast.Constant) and not p.value)])
+                replace_by[i] = ast.unparse(ast.fix_missing_locations(joined))
+            except (ValueError, SyntaxError):
+                return None
+    if any(first["toks"][i].start[0] != first["toks"][i].end[0] for i in replace_by):
+        return None                                          # Multiline tokens cannot be replaced safely.
+
+    for name in sorted(needed - {p["name"] for p in params}):
+        # Pass names read from the surrounding scope.
+        where = next((i for i, t in enumerate(first["toks"]) if t.string == name), n)
         params.append({"name": name, "args": [name] * len(blocks), "pos": where})
-    params.sort(key=lambda p: p["pos"])                             # in the order the block first uses them
+    params.sort(key=lambda p: p["pos"])
     seen_names = {p["name"] for p in params}
 
-    # ---- every copy must read and bind the same things as the first one (after mapping the renamed names)
     first_free, first_bound = _free_reads(tree1.body), bound
     for k, b in enumerate(blocks[1:], 1):
         rename = {strings[0]: strings[k] for strings, pos in slots.items() if first["toks"][pos[0]].type == tokenize.NAME}
@@ -331,7 +398,6 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
     if whole_fn:
         return _merge_functions(blocks, params, replace_by, needed, module_names | bound)
 
-    # ---- what does the code after the block need from it?
     ends_in_return = isinstance(first["stmts"][-1], ast.Return)
     outputs: list[str] = []
     if not ends_in_return:
@@ -343,7 +409,6 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
     def out_name(name: str, k: int) -> str:
         return slot_of[name][k] if name in slot_of and first["toks"][slots[slot_of[name]][0]].type == tokenize.NAME else name
 
-    # ---- the helper's body: copy 1 with each literal slot replaced by its parameter name
     lines = first["text"].split("\n")
     edits = sorted(((first["toks"][i].start, first["toks"][i].end, name) for i, name in replace_by.items()), reverse=True)
     for (row, col), (_, ecol), name in edits:
@@ -370,7 +435,6 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
             text = call
         calls.append({"path": b["occ"].path, "start": b["lo"], "end": b["hi"], "replacement": b["indent"] + text})
 
-    # ---- check: each rewritten file must still compile
     for k, b in enumerate(blocks):
         src = b["occ"].source.split("\n")
         src[b["lo"] - 1:b["hi"]] = [calls[k]["replacement"]]
@@ -388,8 +452,6 @@ def synthesize_helper(occurrences: list[Occurrence]) -> dict | None:
 
 
 def _merge_functions(blocks, params, replace_by, needed, taken) -> dict | None:
-    """The copies are whole functions: one shared function takes what differs as extra parameters, and each
-    original keeps its name and signature but just calls the shared one."""
     fns = [b["stmts"][0] for b in blocks]
     if needed or any(f.decorator_list or f.args.vararg or f.args.kwarg or f.args.kwonlyargs or f.args.posonlyargs for f in fns):
         return None
@@ -397,7 +459,7 @@ def _merge_functions(blocks, params, replace_by, needed, taken) -> dict | None:
         return None
     first, toks = blocks[0], blocks[0]["toks"]
     depth, close = 0, None
-    for j in range(2, len(toks)):                            # the `)` that closes the parameter list
+    for j in range(2, len(toks)):
         if toks[j].type == tokenize.OP and toks[j].string in "([{":
             depth += 1
         elif toks[j].type == tokenize.OP and toks[j].string in ")]}":

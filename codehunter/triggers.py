@@ -1,13 +1,3 @@
-"""What starts a review: a GitHub push webhook, a git hook, or a person typing a command.
-
-* Webhook: ``POST /webhook/github`` on ``hunt serve``. The body is checked against the ``X-Hub-Signature-256``
-  header (HMAC-SHA256 with your secret) before anything else happens. The repository is then brought up to date
-  with *codehunter's own* ``fetch`` and the pushed commit is reviewed.
-* Hook: ``hunt auto on`` writes ``.hunt/hooks/post-commit``; codehunter runs it after every commit.
-* By hand: ``hunt review``.
-
-All three end in ``pipeline.start_review``, which reprocesses only the files that changed.
-"""
 
 from __future__ import annotations
 
@@ -21,14 +11,14 @@ from . import pipeline
 from .settings import Settings
 
 ZERO = "0" * 40
-HOOK_MARK = "# installed by `codehunter auto on`"     # an identifier found inside hook files: keep it, older hooks carry it
+HOOK_MARK = "# installed by `codehunter auto on`"     # Older hooks rely on this marker.
 
 
 def verify_signature(secret: str, body: bytes, header: str | None) -> bool:
-    """GitHub signs the raw request body: ``sha256=<hex hmac>``. Compared in constant time."""
     if not secret or not header or not header.startswith("sha256="):
         return False
     expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    # Avoid timing leaks when comparing signatures.
     return hmac.compare_digest(expected, header[len("sha256="):])
 
 
@@ -36,9 +26,7 @@ def sign(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-# ------------------------------------------------------------------ registered repositories
 def register_repo(store, path: str, remote: str = "", branch: str = "") -> dict:
-    """Remember a working copy; ``remote`` is the GitHub ``owner/name`` that pushes will arrive for."""
     from .repo import Repository
     from . import indexer
     repo = Repository.discover(path)
@@ -52,7 +40,6 @@ def register_repo(store, path: str, remote: str = "", branch: str = "") -> dict:
 
 
 def find_repo(store, payload: dict) -> str | None:
-    """The local folder that belongs to the repository a push event is about."""
     info = payload.get("repository") or {}
     full = (info.get("full_name") or "").lower()
     if full and store.get_meta(f"remote:{full}"):
@@ -61,7 +48,6 @@ def find_repo(store, payload: dict) -> str | None:
 
 
 def handle_push(payload: dict, settings: Settings | None = None, fetch: bool = True) -> dict:
-    """React to a GitHub push event. Returns what was done (it never raises for an uninteresting event)."""
     s = settings or Settings.from_env()
     rt = pipeline.get_runtime(s)
     path = find_repo(rt.store, payload)
@@ -91,7 +77,6 @@ def handle_push(payload: dict, settings: Settings | None = None, fetch: bool = T
             "reused": info["reused"], "executor": info["executor"]}
 
 
-# ------------------------------------------------------------------ git hook
 def hook_path(repo) -> str:
     return hooks.hook_path(repo, "post-commit")
 
@@ -114,12 +99,11 @@ def hook_installed(repo) -> bool:
 
 
 def spawn_background(args: list[str], log_path: str) -> int:
-    """Start ``codehunter ...`` detached from this process (so a commit does not wait for the review)."""
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     log = open(log_path, "ab")
     kwargs: dict = {}
     if os.name == "nt":
-        kwargs["creationflags"] = 0x00000008 | 0x00000200            # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        kwargs["creationflags"] = 0x00000008 | 0x00000200
     else:
         kwargs["start_new_session"] = True
     proc = subprocess.Popen([*hooks.codehunter_command(), *args], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kwargs)

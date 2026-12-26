@@ -1,5 +1,3 @@
-"""``hunt selftest``: it passes on a healthy install, and it says FAIL (exit 1) when something is broken."""
-
 import contextlib
 import importlib
 import io
@@ -18,7 +16,6 @@ from codehunter import pipeline, selftest                                    # n
 
 
 def run_selftest(**kw):
-    """Run the selftest in this process and return (exit status, everything it printed)."""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         code = selftest.main(quick=True, **kw)
@@ -27,7 +24,6 @@ def run_selftest(**kw):
 
 
 def line_for(text, label):
-    """The result line of one check: an icon, then the label, then the detail."""
     return next(line for line in text.splitlines() if re.match(rf"\s+\S+\s+{re.escape(label)}\s", line))
 
 
@@ -35,7 +31,7 @@ class Healthy(GitTestCase):
     def test_the_command_passes_end_to_end(self):
         proc = self.pg("selftest", "--quick", cwd=self.tmp, check=False)
         out = proc.stdout.decode(errors="replace") if isinstance(proc.stdout, bytes) else proc.stdout
-        self.assertEqual(proc.returncode, 0, out + proc.stderr.decode(errors="replace"))      # the failing line is in `out`
+        self.assertEqual(proc.returncode, 0, out + proc.stderr.decode(errors="replace"))
         self.assertIn("0 failed", out)
         for label in ("the 7 stages", "init, add, commit, log", "commit and status", "scan", "review + helper function", "log and show",
                       "nothing changed", "one file changed", "fixing a finding", "auto on / off", "dashboard + webhook", "your own server"):
@@ -61,11 +57,6 @@ class Healthy(GitTestCase):
 
 @unittest.skipIf(os.name == "nt", "needs symbolic links")
 class BehindASymlink(GitTestCase):
-    """macOS keeps its temporary folders behind a symlink (/var/folders/... is really /private/var/folders/...).
-
-    A program started inside such a folder sees the real path, while the selftest's own process was handed the
-    path with the symlink in it. Both must mean the same project, or the review one of them saves is invisible to
-    the other (`hunt log --reviews` found nothing on the macOS runners of GitHub Actions)."""
 
     def make_link(self):
         real = os.path.join(self.tmp, "real-tmp")
@@ -92,7 +83,6 @@ class BehindASymlink(GitTestCase):
 
 
 class Broken(GitTestCase):
-    """The selftest is only worth running if it notices a broken program, so break things on purpose."""
 
     def test_a_reviewer_that_reviews_everything_every_time_is_caught(self):
         real = pipeline.start_review
@@ -101,7 +91,7 @@ class Broken(GitTestCase):
         self.assertEqual(code, 1)
         self.assertRegex(line_for(out, "nothing changed"), r"✗|FAIL")
         self.assertRegex(line_for(out, "one file changed"), r"✗|FAIL")
-        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")                 # the checks that were fine still pass
+        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")
         self.assertIn("Copy everything above", out)
 
     def test_missing_ai_packages_are_named_with_the_fix_and_dependent_steps_skip(self):
@@ -116,8 +106,8 @@ class Broken(GitTestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing: langgraph, langchain-core", out)
         self.assertIn("python -m pip install", out)
-        self.assertRegex(line_for(out, "review + helper function"), r"^\s+-\s")      # skipped, not a second confusing failure
-        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")                      # scan needs no packages
+        self.assertRegex(line_for(out, "review + helper function"), r"^\s+-\s")
+        self.assertRegex(line_for(out, "scan"), r"^\s+(✓|ok)\s")
 
     def test_a_broken_analyser_is_caught_by_the_scan_check(self):
         with mock.patch.object(selftest.Lab, "codehunter", autospec=True, side_effect=lambda lab, *a, **k: (
@@ -149,6 +139,56 @@ class Broken(GitTestCase):
 
 
 real_codehunter = selftest.Lab.codehunter
+
+
+class SharedWithWorkers(GitTestCase):
+
+    def lab(self):
+        lab = selftest.Lab()
+        self.addCleanup(lab.cleanup)
+        with open(os.path.join(lab.repo, "a.py"), "w", encoding="utf-8") as f:
+            f.write("x = 1\n")
+        return lab
+
+    def test_the_sample_project_is_copied_into_the_shared_folder(self):
+        lab = self.lab()
+        with mock.patch.dict(os.environ, {"CODEHUNTER_SHARED_DIR": self.tmp}):
+            folder = lab.copy_for_workers()
+        self.assertEqual(os.path.dirname(folder), self.tmp)
+        self.assertEqual(lab.repo, os.path.join(folder, "project"))
+        self.assertTrue(os.path.isfile(os.path.join(lab.repo, "a.py")))
+
+    def test_without_a_shared_folder_nothing_is_copied(self):
+        lab = self.lab()
+        before = lab.repo
+        with mock.patch.dict(os.environ, {"CODEHUNTER_SHARED_DIR": ""}):
+            self.assertEqual(lab.copy_for_workers(), "")
+        self.assertEqual(lab.repo, before)
+
+    def test_a_shared_folder_that_cannot_be_used_says_what_to_do(self):
+        lab = self.lab()
+        with mock.patch.dict(os.environ, {"CODEHUNTER_SHARED_DIR": os.path.join(self.tmp, "not-there")}):
+            with self.assertRaises(selftest.Failure) as caught:
+                lab.copy_for_workers()
+        self.assertIn("chown 1000 repos", str(caught.exception))
+
+    def check_queue(self, redis_url, up, workers):
+        lab = self.lab()
+        with mock.patch.dict(os.environ, {"CODEHUNTER_REDIS_URL": redis_url}), \
+                mock.patch.object(pipeline, "broker_up", return_value=up), \
+                mock.patch.object(pipeline, "workers_online", return_value=workers):
+            lab.redis_and_workers(selftest.Settings(redis_url=redis_url or "redis://127.0.0.1:9/0"))
+
+    def test_a_redis_that_was_set_up_but_is_missing_is_a_failure(self):
+        for up, expected in ((False, "docker compose up -d redis"), (True, "docker compose up -d worker")):
+            with self.assertRaises(selftest.Failure) as caught:
+                self.check_queue("redis://redis:6379/0", up, [])
+            self.assertIn(expected, str(caught.exception))
+
+    def test_without_redis_set_up_the_queue_check_is_only_skipped(self):
+        for up in (False, True):
+            with self.assertRaises(selftest.Skip):
+                self.check_queue("", up, [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,3 @@
-"""cherry-pick, revert and rebase, run side by side with real git on identical histories.
-
-Because the clock is pinned, identical operations must give *identical commit ids*, which proves
-that every tree, parent, author line, committer line and message matches byte for byte.
-"""
 
 import os
 

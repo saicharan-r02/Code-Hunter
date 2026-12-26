@@ -14,7 +14,7 @@ You can stop at any level; the earlier ones are enough to use the project.
 | 5 | A real local model reviews your code | Ollama (free) |
 | 6 | PostgreSQL + pgvector memory, and Redis + Celery workers reviewing in parallel | Docker Desktop (free) |
 | 7 | A GitHub push starts a review | a free GitHub account, a tunnel |
-| 8 | The project's own 581 unit tests | Level 3 |
+| 8 | The project's own 653 unit tests | Level 3 |
 
 Everything here is free. No API key is needed anywhere (the optional hosted-model support was not added).
 Commands are for **Windows PowerShell**; Mac/Linux notes are at the end.
@@ -495,7 +495,8 @@ has no review, and sends that file again. You do not need to do anything; `CODEH
 how often it looks.
 
 To run the whole stack (Postgres, Redis, Ollama, dashboard, workers) in one go instead: `docker compose up -d --build`
-(see the README). I could not run Docker where I built this, so treat the compose file as unproven until you run it.
+(see the README). Docker compose has accounts: open http://localhost:8765, sign up, then `hunt login http://localhost:8765`
+(see [DEPLOY.md](DEPLOY.md)). Leave `CODEHUNTER_SIGNUP_CODE=` empty while only you use it.
 
 ---
 
@@ -532,7 +533,7 @@ that is the pass). `hunt selftest` checks the same signature rule automatically.
 
 ---
 
-## Level 8: the project's own unit tests (581 of them)
+## Level 8: the project's own unit tests (653 of them)
 
 ```powershell
 cd C:\Code-Hunter
@@ -569,8 +570,9 @@ Tick these off. If every line passes, the combined project works on your laptop.
 | 4 | `hunt selftest` | `0 failed` |
 | 5 | `hunt review` twice | second one: `0 of 3 files need a review` and `no new run was added` (the dashboard keeps one row) |
 | 6 | change a file, commit, `hunt review` | `1 of 3 files need a review` |
-| 7 | `hunt serve`, open the address | the dashboard shows runs, findings, a helper; **Your server** lists the pushed repositories |
+| 7 | `hunt serve`, open the address | the home page opens; **Reviews** shows runs and findings; **Your server** lists the pushed repositories |
 | 7b | in `C:\demo`: `hunt remote add origin http://localhost:8765/Isai/demo`, `hunt push -u origin main` | `* [new branch] main -> main`, then `hunt status` says `up to date with 'origin/main'` |
+| 7c | click the pushed repository on **Your server** | you see its **3D map** and history slider, **Files**, and **Changes** with the code checks |
 | 8 | `hunt auto on`, commit | a review of that commit appears in `hunt reviews`; `hunt log --reviews` shows it under the commit |
 | 9 | Ollama running, `hunt selftest` | `real Ollama model` line is `✓` |
 | 10 | Docker Postgres + Redis + `hunt worker`, `hunt selftest` | the `Redis + workers` and `PostgreSQL + pgvector` lines are `✓` |
@@ -594,7 +596,8 @@ Tick these off. If every line passes, the combined project works on your laptop.
 | webhook answers 401 | the secret differs from the one on the server | use the same `CODEHUNTER_WEBHOOK_SECRET` on both sides |
 | `not a hunt repository` and a line `There is a .git folder in ...` | hunt never uses `.git`; that folder is managed by real git | main project: use `git` there; to start hunt from a remote copy: `hunt adopt <url>`; a new hunt project: `hunt init` |
 | push to `http://localhost:8765/...` says `connection refused` | `hunt serve` is not running | start it in another window and leave it open |
-| push to your server says `401` | the server was started with `CODEHUNTER_API_TOKEN` | set `$env:CODEHUNTER_TOKEN` to the same value in the pushing window |
+| push to your server says `sign in with: hunt login ...` or `401` | the server has accounts (docker compose) | run `hunt login http://localhost:8765` |
+| push to a `hunt serve` started with `CODEHUNTER_API_TOKEN` says `401` | it wants that token | set `$env:CODEHUNTER_TOKEN` to the same value in the pushing window |
 | push to your server says `rejected` (non-fast-forward) | the server keeps history safe: someone pushed first | `hunt pull`, then push again (never needed to force) |
 | a Python file shows no findings and a parse error | the file is not valid Python 3 | fix the syntax; the error names the line |
 

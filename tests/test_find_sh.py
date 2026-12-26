@@ -1,4 +1,3 @@
-"""Hooks need `sh`. On Windows Git's own sh.exe is often installed but not on PATH: it is found without changing PATH."""
 
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ from codehunter.hooks import find_sh
 
 
 def fake_system(files, on_path=None):
-    """(which, is_file) for a pretend computer that has exactly the programs in ``on_path`` and the files in ``files``."""
     on_path = on_path or {}
     return (lambda name: on_path.get(name)), (lambda p: p in files)
 
@@ -71,7 +69,6 @@ class FindSh(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "posix" and os.path.exists("/bin/sh"), "needs a real /bin/sh to stand in for Git's sh.exe")
 class RunHookLikeWindows(unittest.TestCase):
-    """On Windows run_hook hands the script to the sh it finds. Pretend to be Windows (the file is not executable)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="codehunter-sh-")

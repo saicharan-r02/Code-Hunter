@@ -1,9 +1,3 @@
-"""hunt keeps its repository in its own ``.hunt`` folder and never reads, writes or lists a ``.git`` folder.
-
-The other test files run in the compat mode (CODEHUNTER_REPO_DIR=.git) because they compare hunt with real git in one
-folder. These tests run hunt the way a person runs it: default folder name, real git only as an outside judge
-(``git --git-dir=.hunt ...``) and as the owner of a ``.git`` folder that must stay exactly as it was.
-"""
 
 import hashlib
 import os
@@ -18,7 +12,6 @@ from test_sync import SyncFixture
 
 
 def fingerprint(folder):
-    """Everything under ``folder``: folders, and for each file its bytes, mode and modification time."""
     seen = {}
     for here, dirs, names in os.walk(folder):
         for d in dirs:
@@ -39,7 +32,6 @@ class OwnFolderFixture(SyncFixture):
         self.env.pop("CODEHUNTER_TOKEN", None)
 
     def foreign_git_project(self, name="proj"):
-        """A project that real git manages: files, a commit, and a .git folder hunt must leave alone."""
         path = self.real_repo(name)
         self.write("app.py", "print('hi')\n", cwd=path)
         self.write("lib/util.py", "X = 1\n", cwd=path)
@@ -175,7 +167,7 @@ class OwnFolderTests(OwnFolderFixture):
         self.assertEqual(self.slurp(gitconfig), "[user]\n\tname = Real Git User\n\temail = real@example.com\n")
         self.assertNotEqual(before, fingerprint(home))               # .huntconfig is new, nothing else moved
         self.assertEqual({k for k in fingerprint(home) if k not in before}, {".huntconfig"})
-        # the commit is signed with hunt's setting, never with the one from ~/.gitconfig
+        # Use hunt's identity, not the one from ~/.gitconfig.
         for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
             self.env.pop(k)
         path = self.new_dir("ident")
@@ -228,7 +220,6 @@ class OwnFolderRemoteTests(OwnFolderFixture):
 
 
 class ForeignGitFolderTests(OwnFolderFixture):
-    """A project that real git manages (the main Code-Hunter folder) keeps its .git: hunt never uses it, however it is asked."""
 
     def setUp(self):
         super().setUp()
@@ -282,9 +273,6 @@ class ForeignGitFolderTests(OwnFolderFixture):
 
 
 class RealGitStaysQuietTests(OwnFolderFixture):
-    """Real git must not start its background maintenance in these tests. That job makes files such as
-    objects/maintenance.lock appear in .git for a moment after a commit, and the byte-for-byte checks above
-    failed on the macOS runner because of it (hunt had not touched the folder)."""
 
     def test_git_in_the_tests_has_background_maintenance_switched_off(self):
         path = self.foreign_git_project()
@@ -323,7 +311,6 @@ class AdoptTests(OwnFolderFixture):
             self.assertEqual(self.pg_out("log", "--oneline", cwd=mine).split()[1:], ["initial"])
             self.assertEqual(self.pg_out("remote", "-v", cwd=mine).split()[:2], ["origin", f"{srv.url}/origin.git"])
             self.git("--git-dir=.hunt", "fsck", "--strict", cwd=mine)
-            # work continues in hunt alone, and the push reaches the server
             self.write("after.txt", "x\n", cwd=mine)
             self.pg("add", ".", cwd=mine)
             self.tick()

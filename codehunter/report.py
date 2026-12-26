@@ -1,4 +1,3 @@
-"""Turning stored reviews into something to read: the same structure feeds the command line and the web dashboard."""
 
 from __future__ import annotations
 
@@ -31,10 +30,6 @@ def run_report(store, run_id: str, include_dismissed: bool = False) -> dict | No
 
 
 def render_text(report: dict, show_code: bool = False, saved: bool = False) -> str:
-    """Plain ASCII, so it reads the same in PowerShell, cmd and a terminal.
-
-    ``saved`` is a review that was made earlier and is only shown again: its old "3 reviewed, 0 reused" counts would
-    contradict "0 of 3 files need a review" printed just above it, so they are left out."""
     run, out = report["run"], []
     summary = run["summary"]
     reviewed = summary.get("queued", run["total"])

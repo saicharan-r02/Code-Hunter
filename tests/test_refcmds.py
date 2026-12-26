@@ -1,5 +1,3 @@
-"""merge-base, rev-list, show-ref, symbolic-ref, update-ref, count-objects, check-ignore, archive:
-every command runs against real git on identical repositories and the results are compared."""
 
 import io
 import os

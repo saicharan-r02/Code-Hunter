@@ -1,10 +1,3 @@
-"""Incremental indexing: bring the memory up to date with a commit by doing work only for files that changed.
-
-codehunter stores every file as a blob whose id is a hash of its contents, so "did this file change?" is a string
-comparison: the blob id in the new commit's tree against the blob id recorded the last time we indexed. Nothing
-is read, parsed or embedded for a file whose blob id is unchanged. A file that was only renamed keeps its blob
-id, so it is not re-embedded either; identical contents in two paths are embedded once.
-"""
 
 from __future__ import annotations
 
@@ -22,11 +15,6 @@ MAX_EMBED_CHARS = 6000
 
 
 def repo_id_for(repo) -> str:
-    """A stable id for a working copy: its folder name plus a short hash of its real path.
-
-    The real path, so that one folder has one id however it is reached: a program started inside the folder sees its
-    real location, while another one may have been handed a path through a symlink (on macOS the temporary folders
-    /var/... are really /private/var/...). With the plain path the two would keep their reviews apart."""
     root = os.path.realpath(repo.work_tree)
     digest = hashlib.blake2b(os.path.normcase(root).encode(), digest_size=4).hexdigest()
     return f"{os.path.basename(root) or 'repo'}-{digest}"
@@ -44,16 +32,15 @@ def eligible(path: str, mode: str) -> bool:
 @dataclass
 class Plan:
     commit: str
-    files: dict[str, str] = field(default_factory=dict)       # path -> blob (every eligible file in the commit)
+    files: dict[str, str] = field(default_factory=dict)
     added: list[str] = field(default_factory=list)
     modified: list[str] = field(default_factory=list)
     unchanged: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
-    renamed: dict[str, str] = field(default_factory=dict)     # new path -> old path (same blob, new place)
+    renamed: dict[str, str] = field(default_factory=dict)     # New path -> old path with the same blob.
 
     @property
     def changed(self) -> list[str]:
-        """Files whose contents are new to this repository: these are the ones that get (re)reviewed."""
         return sorted(set(self.added) | set(self.modified))
 
     def summary(self) -> dict:
@@ -62,7 +49,6 @@ class Plan:
 
 
 def plan_commit(repo, store, repo_id: str, commit_sha: str) -> Plan:
-    """Compare the commit's tree with what is already indexed. Reads no file contents."""
     commit = repo.read_commit(commit_sha)
     flat = repo.flatten_tree(commit.tree)
     plan = Plan(commit=commit_sha)
@@ -85,7 +71,6 @@ def plan_commit(repo, store, repo_id: str, commit_sha: str) -> Plan:
 
 
 def ensure_blob(store, embedder, blob: str, path: str, data: bytes) -> dict:
-    """Analyse and embed one file's contents unless that has already been done for this exact blob."""
     out = {"analysed": 0, "embedded_chunks": 0, "cached": 0}
     version = store.blob_version(blob)
     if version == analysis.FACTS_VERSION:
@@ -93,7 +78,7 @@ def ensure_blob(store, embedder, blob: str, path: str, data: bytes) -> dict:
         return out
     facts = analysis.analyze(path, data)
     out["analysed"] = 1
-    if version is not None:                                    # only the analysis rules changed; keep the embeddings
+    if version is not None:                                    # Rule changes do not invalidate embeddings.
         store.put_facts(blob, facts, analysis.FACTS_VERSION)
         return out
     chunks = []
@@ -106,7 +91,6 @@ def ensure_blob(store, embedder, blob: str, path: str, data: bytes) -> dict:
 
 
 def index_commit(repo, store, embedder=None, repo_id: str | None = None, commit: str | None = None) -> dict:
-    """Index a commit (default HEAD). Returns the plan summary plus how much work was actually done."""
     started = time.time()
     embedder = embedder or HashingEmbedder()
     repo_id = repo_id or repo_id_for(repo)
@@ -117,7 +101,7 @@ def index_commit(repo, store, embedder=None, repo_id: str | None = None, commit:
     totals = {"analysed": 0, "embedded_chunks": 0, "cached": 0}
     sizes: dict[str, int] = {}
     ready = store.current_blobs(analysis.FACTS_VERSION)
-    repair = [p for p in plan.unchanged if plan.files[p] not in ready]      # embedder changed, rules updated, or an earlier run died
+    repair = [p for p in plan.unchanged if plan.files[p] not in ready]      # Repair files skipped by a prior incomplete run.
     todo = plan.added + plan.modified + list(plan.renamed) + repair
     for path in todo:
         blob = plan.files[path]

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 export const prefersReducedMotion = () =>
   typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// A number that counts up to its value (and from the old value when it changes). No motion if the person asked for none.
 export function useCountUp(target, ms = 900) {
   const [value, setValue] = useState(() => (prefersReducedMotion() ? target : 0));
   const from = useRef(prefersReducedMotion() ? target : 0);

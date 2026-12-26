@@ -1,5 +1,3 @@
-# My first solution to the 7 CodeCrafters stages (init, cat-file, hash-object, ls-tree, write-tree,
-# commit-tree, clone), kept as it was. codehunter in ../app replaces it. Run:  python stages/my_first_solution.py init
 import sys
 import os
 import zlib
@@ -74,7 +72,7 @@ def read_varint(data, pos):
 
 def apply_delta(base_data, delta_data):
     pos = 0
-    _, pos = read_varint(delta_data, pos)  # source size
+    _, pos = read_varint(delta_data, pos)
     target_size, pos = read_varint(delta_data, pos)
 
     out = bytearray()
@@ -146,7 +144,6 @@ def clone_repo(repo_url, target_dir):
     os.makedirs(os.path.join(git_dir, "objects"), exist_ok=True)
     os.makedirs(os.path.join(git_dir, "refs", "heads"), exist_ok=True)
 
-    # 1. Discover refs via Smart HTTP
     info_url = f"{repo_url}/info/refs?service=git-upload-pack"
     with urllib.request.urlopen(info_url) as resp:
         refs_raw = resp.read()
@@ -183,7 +180,6 @@ def clone_repo(repo_url, target_dir):
     with open(ref_file_path, "w") as f:
         f.write(f"{head_sha}\n")
 
-    # 2. Request packfile
     want_pkt = f"want {head_sha}\n".encode("utf-8")
     want_line = f"{len(want_pkt) + 4:04x}".encode("utf-8") + want_pkt
     req_body = want_line + b"00000009done\n"
@@ -200,7 +196,6 @@ def clone_repo(repo_url, target_dir):
     pack = pack_resp[pack_start:]
     _, num_objects = struct.unpack(">II", pack[4:12])
 
-    # 3. Unpack objects and resolve deltas
     type_map = {1: "commit", 2: "tree", 3: "blob", 4: "tag"}
     objects_by_sha = {}
     objects_by_offset = {}
@@ -223,7 +218,7 @@ def clone_repo(repo_url, target_dir):
 
         base_offset = None
         base_sha = None
-        if obj_type == 6:  # OBJ_OFS_DELTA
+        if obj_type == 6:
             c = pack[offset]
             offset += 1
             rel = c & 0x7F
@@ -232,7 +227,7 @@ def clone_repo(repo_url, target_dir):
                 offset += 1
                 rel = ((rel + 1) << 7) | (c & 0x7F)
             base_offset = entry_offset - rel
-        elif obj_type == 7:  # OBJ_REF_DELTA
+        elif obj_type == 7:
             base_sha = pack[offset : offset + 20].hex()
             offset += 20
 
@@ -274,7 +269,6 @@ def clone_repo(repo_url, target_dir):
                 still_pending.append((entry_offset, base_sha, raw_data))
         pending_deltas = still_pending
 
-    # 4. Checkout working directory from HEAD commit's root tree
     _, commit_data = read_git_object(git_dir, head_sha)
     root_tree_sha = None
     for line in commit_data.decode("utf-8").splitlines():

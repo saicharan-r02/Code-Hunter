@@ -1,4 +1,3 @@
-"""Shared test scaffolding: run codehunter and real git side by side in temp dirs."""
 
 from __future__ import annotations
 
@@ -13,31 +12,23 @@ from gitserver import NO_BACKGROUND_WORK
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Most tests put hunt and real git side by side in one folder, so they run in the compat mode that keeps the
-# repository in .git. tests/test_own_folder.py (and a few more) run hunt as the user runs it: with .hunt.
-# Set CODEHUNTER_REPO_DIR=.hunt to run the whole suite that way.
+# Most tests compare Git in .git compatibility mode; dedicated tests use .hunt.
 os.environ.setdefault("CODEHUNTER_REPO_DIR", ".git")
 if ROOT not in sys.path:          # let tests import `app` however they are launched
     sys.path.insert(0, ROOT)
 
 
-# How codehunter is started: like your_program.sh, never with the current directory on the import path,
-# so a project that contains codehunter.py or codehunter/ cannot shadow codehunter's own package.
+# Exclude the project cwd so it cannot shadow CodeHunter imports.
 LAUNCH = ("import sys\nroot = sys.argv.pop(1)\n"
           "sys.path[:] = [root] + [p for p in sys.path if p not in ('', '.')]\n"
           "from codehunter.main import main\nsys.exit(main())")
 
 
 def pgvector_problem(uri: str) -> str:
-    """"" when the test PostgreSQL server can load the pgvector extension, else a sentence saying why it cannot.
-
-    The Postgres tests are about codehunter, not about the server binary that pixeltable-pgserver brings along. On one
-    GitHub runner that binary crashed while loading pgvector ("server closed the connection unexpectedly") although the
-    very same test passed on the next job: such a machine skips these tests, with the reason, instead of failing them."""
     import time
     import psycopg
     last = ""
-    for attempt in range(2):                                      # a crash makes the server restart itself: one more try
+    for attempt in range(2):                                      # Retry once after a server restart.
         try:
             with psycopg.connect(uri, autocommit=True, connect_timeout=30) as c:
                 c.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -49,16 +40,10 @@ def pgvector_problem(uri: str) -> str:
 
 
 def launcher(path: str) -> list[str]:
-    """How to start one of the launcher scripts (your_program.sh, bin/hunt).
-
-    The scripts must carry the run permission in Git, because that is how CodeCrafters starts them
-    (tests/test_launchers.py checks it and says how to fix it). When they do not, the other tests still run
-    them through `sh`, so one missing permission shows up as one clear failure, not as dozens of confusing ones."""
     return [path] if os.access(path, os.X_OK) else ["sh", path]
 
 
 class GitTestCase(unittest.TestCase):
-    """Each test gets an empty sandbox and helpers to drive both implementations."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="codehunter-test-")
@@ -81,9 +66,7 @@ class GitTestCase(unittest.TestCase):
         self.clock = 0
         self.tick()
 
-    # ---------------------------------------------------------- running things
     def tick(self):
-        """Advance the fake clock so commits get distinct, reproducible dates."""
         self.clock += 1
         stamp = f"{1_700_000_000 + self.clock * 3600} +0000"
         self.env["GIT_AUTHOR_DATE"] = stamp
@@ -109,7 +92,6 @@ class GitTestCase(unittest.TestCase):
     def git_out(self, *args, **kw) -> str:
         return self.git(*args, **kw).stdout.decode()
 
-    # ------------------------------------------------------------- fixtures
     def slurp(self, path, mode="r"):
         with open(path, mode) as f:
             return f.read()
@@ -150,7 +132,6 @@ class GitTestCase(unittest.TestCase):
 
 
 class Twin(GitTestCase):
-    """A codehunter repo (self.a) and a real-git repo (self.b) that receive the same commands."""
 
     def setUp(self):
         super().setUp()
@@ -188,7 +169,6 @@ class Twin(GitTestCase):
         self.assertFsckClean(cwd=self.a)
 
     def build_fork(self):
-        """main: base -> m1 ; feature: base -> f1 -> f2 (f1/f2 touch different files)."""
         self.commit("base.txt", "one\ntwo\nthree\nfour\nfive\n", "base")
         self.both("switch", "-c", "feature")
         self.commit("f1.txt", "feature one\n", "feature: add f1")

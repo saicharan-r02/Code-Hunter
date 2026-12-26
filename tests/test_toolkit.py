@@ -1,4 +1,3 @@
-"""changelog, release, recap, hotspots and the date helpers behind them."""
 
 import datetime
 import os
@@ -21,7 +20,6 @@ class ToolkitCase(GitTestCase):
         self.n = 0
 
     def commit_at(self, ts, msg, files=None, author="Test Author", body=None):
-        """Commit with an exact timestamp; each commit changes a file so it is never empty."""
         self.n += 1
         for rel, content in (files or {f"f{self.n}.txt": f"{self.n}\n"}).items():
             self.write(rel, content)
@@ -38,7 +36,6 @@ class ToolkitCase(GitTestCase):
         return self.pg_out("rev-parse", "HEAD").strip()
 
     def clean_history_with_a_tag(self):
-        """chore commit, tag v1.0.0, then five commits of different kinds."""
         t = DAY0
         self.commit_at(t, "chore: initial setup")
         self.pg("tag", "-m", "first release", "v1.0.0")
@@ -304,7 +301,6 @@ class DateHelpers(GitTestCase):
 
 
 class LocTests(GitTestCase):
-    """`hunt loc`: the worked example from GUIDE.md, with hand-counted expectations."""
 
     def build(self):
         repo = self.pg_repo("loc")

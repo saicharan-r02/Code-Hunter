@@ -1,8 +1,3 @@
-"""Small commands for asking questions about history and refs, and for exporting a snapshot.
-
-merge-base · rev-list · show-ref · symbolic-ref · update-ref · count-objects · check-ignore ·
-version · archive.  Every one is compared with real git in tests/test_refcmds.py.
-"""
 
 from __future__ import annotations
 
@@ -25,9 +20,7 @@ from .util import out, quote_path
 HEX40 = re.compile(r"[0-9a-f]{40}")
 
 
-# --------------------------------------------------------------- merge-base
 def cmd_merge_base(args) -> int:
-    """The newest commit both histories share: where two branches forked."""
     repo = open_repo()
     if args.is_ancestor:
         if len(args.commits) != 2:
@@ -46,9 +39,7 @@ def cmd_merge_base(args) -> int:
     return 0
 
 
-# ----------------------------------------------------------------- rev-list
 def _parse_specs(repo, specs: list[str]) -> tuple[list[str], list[str]]:
-    """Turn 'a', '^a', 'a..b' into (commits to include, commits to exclude)."""
     include, exclude = [], []
     for spec in specs:
         if "..." in spec:
@@ -65,7 +56,6 @@ def _parse_specs(repo, specs: list[str]) -> tuple[list[str], list[str]]:
 
 
 def cmd_rev_list(args) -> int:
-    """List commit ids, newest first. `a..b` means 'reachable from b but not from a'."""
     repo = open_repo()
     specs = list(args.revs)
     include, exclude = _parse_specs(repo, specs)
@@ -75,7 +65,7 @@ def cmd_rev_list(args) -> int:
         if head:
             include.append(head)
     if not include:
-        if specs:                                   # only ^exclusions given: nothing to list
+        if specs:
             return 0
         head = repo.head_sha()
         if not head:
@@ -105,9 +95,7 @@ def cmd_rev_list(args) -> int:
     return 0
 
 
-# ----------------------------------------------------------------- show-ref
 def cmd_show_ref(args) -> int:
-    """Every ref and the commit it points at."""
     repo = open_repo()
     rows: list[tuple[str, str]] = []
     if args.head:
@@ -134,7 +122,7 @@ def cmd_show_ref(args) -> int:
         return 1
     if args.quiet:
         return 0
-    width = args.hash or 40                       # -s alone is the full id; -s=N abbreviates
+    width = args.hash or 40                       # -s alone prints the full id.
     for name, sha in rows:
         out(f"{sha[:width]}" if args.hash is not None else f"{sha} {name}")
         if args.dereference and repo.objects.exists(sha) and repo.objects.read(sha)[0] == "tag":
@@ -143,9 +131,7 @@ def cmd_show_ref(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------- symbolic-ref
 def cmd_symbolic_ref(args) -> int:
-    """Read or change what HEAD (or another symbolic ref) points to."""
     repo = open_repo()
     name = args.name
     path = os.path.join(repo.git_dir, name)
@@ -182,15 +168,13 @@ def cmd_symbolic_ref(args) -> int:
     return 0
 
 
-# --------------------------------------------------------------- update-ref
 def cmd_update_ref(args) -> int:
-    """Move (or delete) a ref, optionally only if it still holds the value you expect."""
     repo = open_repo()
     name = args.ref
     if name == "HEAD" and repo.head_ref():
-        name = repo.head_ref()                           # HEAD is a pointer: move what it points at
+        name = repo.head_ref()                            # Update the branch HEAD points to.
     if args.delete:
-        expected = args.value                             # in delete mode the 2nd positional is the old value
+        expected = args.value                               # In delete mode, value is the expected old id.
         current = repo.read_ref(name)
         if current is None:
             raise GitError(f"cannot lock ref '{name}': unable to resolve reference '{name}'")
@@ -208,21 +192,19 @@ def cmd_update_ref(args) -> int:
             raise GitError(f"cannot lock ref '{name}': is at {current} but expected {expected}")
     if name.startswith("refs/heads/") and repo.objects.read(new)[0] != "commit":
         raise GitError(f"trying to write non-commit object {new} to branch '{name}'")
-    if name == "HEAD":                                    # detached HEAD
+    if name == "HEAD":
         repo.set_head_to(new, args.message)
     else:
         repo.update_ref(name, new, args.message)
     return 0
 
 
-# ------------------------------------------------------------ count-objects
 def _kib(path: str) -> int:
     st = os.stat(path)
     return st.st_blocks * 512
 
 
 def cmd_count_objects(args) -> int:
-    """How many loose objects there are and how much disk they use."""
     repo = open_repo()
     objdir = os.path.join(repo.git_dir, "objects")
     count = size = 0
@@ -259,9 +241,7 @@ def cmd_count_objects(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------ check-ignore
 def cmd_check_ignore(args) -> int:
-    """Which of these paths does .gitignore ignore? (Tracked files are never reported.)"""
     repo = open_repo()
     paths = list(args.paths)
     if args.stdin:
@@ -280,13 +260,11 @@ def cmd_check_ignore(args) -> int:
     return 0 if hit else 1
 
 
-# ------------------------------------------------------------------ version
 def cmd_version(args) -> int:
     out(f"hunt version {__version__}")
     return 0
 
 
-# ------------------------------------------------------------------ archive
 _TAR_FORMATS = {"tar": "", "tar.gz": "gz", "tgz": "gz"}
 
 
@@ -303,7 +281,6 @@ def _guess_format(fmt: str | None, output: str | None) -> str:
 
 
 def cmd_archive(args) -> int:
-    """Pack a snapshot (a branch, tag or commit) into a .tar, .tar.gz or .zip - no history, no .git."""
     repo = open_repo()
     fmt = _guess_format(args.format, args.output)
     sha = repo.resolve(args.treeish)
@@ -314,12 +291,12 @@ def cmd_archive(args) -> int:
             commit_id = repo.peel(sha, "commit")
             commit_time = split_ident(repo.read_commit(commit_id).committer)[2]
         except GitError:
-            commit_id = None                              # a tag that points straight at a tree
+            commit_id = None                              # Tags can point directly to trees.
     tree = repo.resolve_tree(args.treeish)
     prefix = args.prefix or ""
     wanted = [p.strip("/") for p in rel_paths(repo, args.paths)] if args.paths else []
 
-    entries: list[tuple[str, str, str]] = []          # (path, mode, blob sha); dirs have mode '40000'
+    entries: list[tuple[str, str, str]] = []
 
     def walk(tree_sha: str, base: str) -> None:
         for e in parse_tree(repo.objects.read(tree_sha)[1]):
@@ -329,7 +306,7 @@ def cmd_archive(args) -> int:
             if e.is_tree:
                 entries.append((path + "/", "40000", e.sha))
                 walk(e.sha, path + "/")
-            elif e.mode.startswith("16"):             # submodule commit: nothing to pack
+            elif e.mode.startswith("16"):
                 continue
             else:
                 if wanted and not any(path == w or path.startswith(w + "/") for w in wanted):
@@ -359,7 +336,7 @@ def cmd_archive(args) -> int:
 def _write_tar(repo, buffer, entries, prefix, mtime, commit_id, compression, level) -> None:
     kwargs = {"fileobj": buffer, "format": tarfile.PAX_FORMAT}
     if commit_id:
-        kwargs["pax_headers"] = {"comment": commit_id}           # same marker git writes
+        kwargs["pax_headers"] = {"comment": commit_id}
     mode = "w:gz" if compression == "gz" else "w"
     if compression == "gz":
         kwargs["compresslevel"] = level
@@ -413,7 +390,7 @@ def _write_zip(repo, buffer, entries, prefix, mtime, commit_id, level) -> None:
             data = repo.objects.read(sha)[1]
             info = zipfile.ZipInfo(name, stamp)
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.create_system = 3                               # unix: lets the mode bits survive
+            info.create_system = 3                               # Preserve Unix mode bits in the archive.
             if file_mode == "120000":
                 info.external_attr = (0o120777) << 16
             else:

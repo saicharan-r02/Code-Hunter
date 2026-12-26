@@ -1,14 +1,3 @@
-"""The review that happens inside ordinary Git commands: ``commit`` and ``status`` call this.
-
-It looks only at the files a change touches, parses them, and reports what depends on the file alone: unused imports and
-unused variables. That takes milliseconds, needs no database and no model, and never stops a commit.
-
-Everything that needs the whole project (dead functions, duplicated code, helper suggestions) or a model is the job of
-``hunt review``; its memory is keyed by the same blob ids this module reads, so a file seen here is not analysed
-twice there.
-
-Switch it off for one commit with ``--no-review``, or for a repository with ``hunt config codehunter.review off``.
-"""
 
 from __future__ import annotations
 
@@ -16,8 +5,8 @@ import os
 
 from . import analysis, indexer
 
-MAX_FILES = 150                 # a huge commit is not the place for a surprise delay
-SHOW = 8                        # findings printed before "and N more"
+MAX_FILES = 150                 # Bound commit-time analysis.
+SHOW = 8
 
 
 def enabled(repo) -> bool:
@@ -27,7 +16,6 @@ def enabled(repo) -> bool:
 
 
 def findings_in(files: dict[str, bytes]) -> list[dict]:
-    """Per-file findings for {path: file bytes}. Files that are not source code are skipped."""
     found: list[dict] = []
     for path in sorted(files)[:MAX_FILES]:
         facts = analysis.analyze(path, files[path])
@@ -37,13 +25,11 @@ def findings_in(files: dict[str, bytes]) -> list[dict]:
 
 
 def changed_in_commit(repo, base_flat: dict, flat: dict) -> dict[str, bytes]:
-    """The source files whose content differs between two trees (flat: path -> (mode, blob id))."""
     paths = [p for p, entry in sorted(flat.items()) if base_flat.get(p) != entry and indexer.eligible(p, entry[0])]
     return {p: repo.objects.read(flat[p][1])[1] for p in paths[:MAX_FILES]}
 
 
 def changed_in_worktree(repo, paths) -> dict[str, bytes]:
-    """The current contents (on disk) of changed, staged and new source files."""
     files: dict[str, bytes] = {}
     for p in sorted(paths):
         if len(files) >= MAX_FILES:
@@ -56,7 +42,6 @@ def changed_in_worktree(repo, paths) -> dict[str, bytes]:
 
 
 def render(found: list[dict], checked: int, what: str) -> list[str]:
-    """Lines to print. ``what`` completes the sentence: 'in the 3 files you changed'."""
     if not found:
         return []
     found = sorted(found, key=lambda f: (f["path"], f["line"]))
@@ -74,7 +59,6 @@ def _plural(n: int, word: str) -> str:
 
 
 def commit_lines(repo, base_flat: dict, flat: dict) -> list[str]:
-    """What `commit` prints after the usual summary. Any failure means no lines: a check must never break a commit."""
     try:
         files = changed_in_commit(repo, base_flat, flat)
         return render(findings_in(files), len(files), f"the {_plural(len(files), 'file')} you changed")
@@ -83,7 +67,6 @@ def commit_lines(repo, base_flat: dict, flat: dict) -> list[str]:
 
 
 def status_lines(repo, paths) -> list[str]:
-    """What `status` prints after the usual sections (paths: staged, modified and untracked files)."""
     try:
         files = changed_in_worktree(repo, paths)
         return render(findings_in(files), len(files), f"the {_plural(len(files), 'file')} you are changing")

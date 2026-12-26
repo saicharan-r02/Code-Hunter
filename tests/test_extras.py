@@ -1,4 +1,3 @@
-"""mv, clean, shortlog, describe and grep, compared with real git on identical repositories."""
 
 import os
 
@@ -6,7 +5,6 @@ from helpers import Twin
 
 
 def tree_listing(path):
-    """Every file under path (except .git) with its content, for comparing work trees."""
     found = {}
     for root, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if d != ".git"]
@@ -52,8 +50,7 @@ class MvTests(Twin):
         self.put("a.txt", "alpha edited\n")
         self.both("mv", "a.txt", "z.txt")
         self.assertSameIndexAndTree()
-        # (codehunter has no rename detection, so it reports "AM z.txt" where git says "RM": the second
-        # column, the unstaged edit, is what must survive the move)
+        # Unstaged edits must survive the move despite different rename detection.
         self.assertRegex(self.seen(self.a, "status", "--porcelain"), r"(?m)^.M z\.txt$")
         self.assertEqual(self.slurp(os.path.join(self.a, "z.txt")), "alpha edited\n")
 
@@ -142,7 +139,7 @@ class ShortlogTests(Twin):
         self.commit("e", "5\n", "fifth by cy", author="Cy Dee")
 
     def check(self, *flags):
-        # always name the revision: with no argument real git would wait for input on stdin
+        # Avoid Git's interactive default when no revision is given.
         mine = self.pg_out("shortlog", *flags, "HEAD", cwd=self.a)
         theirs = self.git_out("shortlog", *flags, "HEAD", cwd=self.b)
         self.assertEqual(mine, theirs, " ".join(flags))

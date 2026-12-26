@@ -1,8 +1,3 @@
-"""Words and flags may come in any order, whichever Python runs hunt.
-
-Plain argparse before Python 3.12.7 refuses `hunt push origin --delete feature` ("unrecognized arguments: feature"),
-because the optional word `remote` closes the list of refspecs before the flag.
-"""
 
 import sys
 import unittest

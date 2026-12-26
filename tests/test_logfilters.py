@@ -1,4 +1,3 @@
-"""log --author / --grep / --since / --until / --merges / --no-merges, compared with real git."""
 
 from helpers import Twin
 

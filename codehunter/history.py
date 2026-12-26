@@ -1,4 +1,3 @@
-"""Commit-graph queries: ancestry, merge bases and ahead/behind counts."""
 
 from __future__ import annotations
 
@@ -8,7 +7,6 @@ from .repo import Repository
 
 
 def ancestors(repo: Repository, sha: str) -> set[str]:
-    """``sha`` and every commit reachable from it through parent links."""
     seen = {sha}
     todo = deque([sha])
     while todo:
@@ -24,10 +22,6 @@ def is_ancestor(repo: Repository, maybe_ancestor: str, descendant: str) -> bool:
 
 
 def merge_bases(repo: Repository, a: str, b: str) -> list[str]:
-    """Best common ancestors of two commits (empty if the histories are unrelated).
-
-    A common ancestor is "best" when no other common ancestor descends from it.
-    """
     from_a = ancestors(repo, a)
     common: list[str] = []
     seen = {b}
@@ -35,7 +29,7 @@ def merge_bases(repo: Repository, a: str, b: str) -> list[str]:
     while todo:
         sha = todo.popleft()
         if sha in from_a:
-            common.append(sha)            # no need to look further back along this line
+            common.append(sha)
             continue
         for parent in repo.read_commit(sha).parents:
             if parent not in seen:
@@ -49,14 +43,11 @@ def merge_bases(repo: Repository, a: str, b: str) -> list[str]:
 
 
 def ahead_behind(repo: Repository, local: str, upstream: str) -> tuple[int, int]:
-    """(commits only in ``local``, commits only in ``upstream``)."""
     mine, theirs = ancestors(repo, local), ancestors(repo, upstream)
     return len(mine - theirs), len(theirs - mine)
 
 
 def topo_order(repo: Repository, keep: set[str]) -> list[str]:
-    """The commits in ``keep``, parents before children; ties broken by commit time so the order
-    is deterministic."""
     import heapq
     commits = {c: repo.read_commit(c) for c in keep}
     kids: dict[str, list[str]] = {c: [] for c in keep}
@@ -85,6 +76,4 @@ def topo_order(repo: Repository, keep: set[str]) -> list[str]:
 
 
 def commits_between(repo: Repository, exclude: str, include: str) -> list[str]:
-    """Commits reachable from ``include`` but not from ``exclude`` (``exclude..include``),
-    parents before children."""
     return topo_order(repo, ancestors(repo, include) - ancestors(repo, exclude))

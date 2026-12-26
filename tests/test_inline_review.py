@@ -1,4 +1,3 @@
-"""The review is part of the Git commands: `commit`, `status`, `show` and `log --reviews` report what CodeHunter finds."""
 
 import os
 import unittest
@@ -24,7 +23,6 @@ class InlineReview(GitTestCase):
         self.pg("add", ".")
         return self.pg_out("commit", *flags, "-m", message)
 
-    # ------------------------------------------------------------------ commit
     def test_commit_reports_findings_in_the_files_it_changed(self):
         self.write("a.py", UNUSED)
         self.write("b.py", CLEAN)
@@ -85,7 +83,6 @@ class InlineReview(GitTestCase):
         self.assertIn("CodeHunter: 12 findings", out)
         self.assertIn("... and 4 more", out)
 
-    # ------------------------------------------------------------------ status
     def test_status_reports_findings_in_changed_and_new_files_only(self):
         self.write("a.py", CLEAN)
         self.commit()
@@ -108,7 +105,6 @@ class InlineReview(GitTestCase):
         os.remove(os.path.join(self.work, "a.py"))
         self.assertNotIn("CodeHunter", self.pg_out("status"))
 
-    # ------------------------------------------------------------------ show and log read stored reviews
     def test_show_and_log_use_the_review_when_there_is_one(self):
         self.write("a.py", UNUSED)
         self.write("b.py", UNUSED_VAR)

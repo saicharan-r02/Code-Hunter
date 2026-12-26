@@ -1,8 +1,3 @@
-"""Replays the CodeCrafters tester, stage by stage, exactly as the stage pages describe.
-
-Each test mirrors the "Tests" section of one stage and drives the program through
-``your_program.sh`` from an unrelated working directory - the way the real tester does.
-"""
 
 import os
 import subprocess
@@ -55,7 +50,7 @@ class Stage3_HashObject(Tester):
         self.assertRegex(sha, r"^[0-9a-f]{40}$")
         self.assertEqual(sha, "3b18e512dba79e4c8300dd08aeb37f8e728b8dad")       # value from the stage page
         ours = os.path.join(self.work, ".git/objects", sha[:2], sha[2:])
-        # what official git would write, in a separate repo
+        # Compare against an object written by real Git.
         ref = self.real_repo("reference")
         self.write("test.txt", "hello world\n", cwd=ref)
         self.git("hash-object", "-w", "test.txt", cwd=ref)
@@ -86,7 +81,7 @@ class Stage5_WriteTree(Tester):
         self.write("test_dir_2/test_file_3.txt", "hello world\n")
         sha = self.prog("write-tree").stdout.decode().strip()
         self.assertRegex(sha, r"^[0-9a-f]{40}$")
-        # what the official git would produce for this directory
+        # Compare against a tree written by real Git.
         self.git("add", ".")
         self.assertEqual(sha, self.git_out("write-tree").strip())
         self.assertEqual(self.git_out("ls-tree", "-r", "--name-only", sha).split(),
@@ -94,7 +89,6 @@ class Stage5_WriteTree(Tester):
         self.assertFsckClean()
 
     def test_git_orders_a_directory_after_a_file_whose_name_extends_its_own(self):
-        """'foo.txt' sorts before directory 'foo' because git compares the dir as 'foo/'."""
         self.fresh()
         self.write("foo/inner", "x\n")
         self.write("foo.txt", "y\n")
@@ -136,9 +130,7 @@ class Stage7_Clone(Tester):
             self.work = self.new_dir("tester_cwd")
             self.prog("clone", f"{srv.url}/sample.git", "cloned")
         dest = os.path.join(self.work, "cloned")
-        # "Check the contents of a random file"
         self.assertEqual(self.slurp(os.path.join(dest, "src/hello.txt")), "hello again\n")
-        # "Read commit object attributes from the .git directory"
         head = self.git_out("rev-parse", "HEAD", cwd=dest).strip()
         self.assertEqual(head, self.git_out("rev-parse", "HEAD", cwd=src).strip())
         self.assertEqual(self.git_out("show", "--no-patch", "--format=%an|%ae|%s|%P", head, cwd=dest),

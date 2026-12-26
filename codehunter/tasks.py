@@ -1,4 +1,3 @@
-"""Celery tasks. The real work lives in ``pipeline.review_task`` so it is the same code with or without Celery."""
 
 from __future__ import annotations
 

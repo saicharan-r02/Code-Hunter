@@ -1,5 +1,3 @@
-"""More everyday commands: reflog, mv, clean, shortlog, describe, grep.
-Each one is checked against real git in tests (tests/test_extras.py)."""
 
 from __future__ import annotations
 
@@ -16,9 +14,7 @@ from .repo import is_dotgit, validate_path
 from .util import out, out_bytes, quote_path
 
 
-# ------------------------------------------------------------------- reflog
 def cmd_reflog(args) -> int:
-    """Where HEAD (or a branch) has been: git's safety net for "I lost my commit"."""
     repo = open_repo()
     items = [a for a in args.items if a != "show"]
     name = repo.reflog_name(items[0] if items else "HEAD")
@@ -31,9 +27,7 @@ def cmd_reflog(args) -> int:
     return 0
 
 
-# ----------------------------------------------------------------------- mv
 def cmd_mv(args) -> int:
-    """Rename or move tracked files; the index follows. Unstaged edits stay unstaged."""
     repo = open_repo()
     index = repo.load_index()
     *raw_srcs, raw_dst = args.paths
@@ -77,9 +71,7 @@ def cmd_mv(args) -> int:
     return 0
 
 
-# -------------------------------------------------------------------- clean
 def _clean_candidates(repo, index, include_ignored: bool):
-    """Untracked paths git clean would consider: files, plus whole untracked directories ('dir/')."""
     tracked_dirs = index.tracked_dirs()
 
     def has_ignored(rel_dir: str) -> bool:
@@ -103,7 +95,7 @@ def _clean_candidates(repo, index, include_ignored: bool):
                 if rel in tracked_dirs:
                     yield from walk(rel)
                 elif not include_ignored and has_ignored(rel):
-                    yield from walk(rel)               # keep the ignored files: clean the rest one by one
+                    yield from walk(rel)
                 else:
                     yield rel + "/"
             elif rel not in index.entries and rel not in index.conflicts:
@@ -113,7 +105,6 @@ def _clean_candidates(repo, index, include_ignored: bool):
 
 
 def cmd_clean(args) -> int:
-    """Delete untracked files. Refuses to do anything without -f (or -n to just look)."""
     repo = open_repo()
     if not (args.force or args.dry_run):
         raise GitError("clean.requireForce defaults to true and neither -n nor -f given; refusing to clean")
@@ -140,9 +131,7 @@ def cmd_clean(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------- shortlog
 def cmd_shortlog(args) -> int:
-    """Who did what: commits grouped by author (summary with -s, busiest first with -n)."""
     repo = open_repo()
     start = repo.resolve_commit(args.rev or "HEAD")
     groups: dict[str, list[str]] = {}
@@ -156,18 +145,16 @@ def cmd_shortlog(args) -> int:
             out(f"{len(subjects):6}\t{who}")
         else:
             out(f"{who} ({len(subjects)}):")
-            for subject in reversed(subjects):           # oldest first, like git
+            for subject in reversed(subjects):
                 out(f"      {subject}")
             out()
     return 0
 
 
-# ----------------------------------------------------------------- describe
 def cmd_describe(args) -> int:
-    """Name a commit after the nearest tag: v1.2-5-g1a2b3c4 (5 commits after v1.2)."""
     repo = open_repo()
     target = repo.resolve_commit(args.rev or "HEAD")
-    tags: dict[str, list[tuple[bool, int, str]]] = {}       # commit -> [(annotated, tagger time, name)]
+    tags: dict[str, list[tuple[bool, int, str]]] = {}
     for ref, sha in repo.list_refs("refs/tags/").items():
         kind = repo.objects.read(sha)[0]
         if kind != "tag" and not args.tags:
@@ -180,7 +167,7 @@ def cmd_describe(args) -> int:
         tags.setdefault(commit, []).append((kind == "tag", when, ref[len("refs/tags/"):]))
     mine = ancestors(repo, target)
     best = None
-    for commit_sha, _commit in _walk_history(repo, target):      # nearest-in-time first; ties keep the first found
+    for commit_sha, _commit in _walk_history(repo, target):
         if commit_sha in tags:
             depth = len(mine - ancestors(repo, commit_sha))
             if best is None or depth < best[0]:
@@ -214,9 +201,7 @@ def _is_dirty(repo) -> bool:
     return bool(staged or unstaged or unmerged)
 
 
-# --------------------------------------------------------------------- grep
 def cmd_grep(args) -> int:
-    """Search tracked files for a pattern (regular expression, like grep -E)."""
     repo = open_repo()
     flags = re.IGNORECASE if args.ignore_case else 0
     pattern = re.escape(args.pattern) if args.fixed else args.pattern
@@ -232,7 +217,7 @@ def cmd_grep(args) -> int:
         try:
             source = repo.flatten_tree(repo.resolve_tree(rev))
             label = rev + ":"
-        except GitError:                                   # not a revision: it was a path
+        except GitError:
             prefixes = rel_paths(repo, [rev] + args.paths)
             rev, source, label = None, None, ""
     if not rev:

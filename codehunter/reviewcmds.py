@@ -1,21 +1,3 @@
-"""The review commands: ordinary commands next to ``init``, ``add`` and ``commit``, not a separate tool.
-
-    hunt scan            quick offline scan of this repository (no database, no model, no setup)
-    hunt review          index the latest commit and review only the files that changed
-    hunt findings        print the findings of the latest review
-    hunt reviews         the reviews so far and what the memory holds
-    hunt index           update the memory for a commit without reviewing
-    hunt serve           the web dashboard, JSON API and GitHub webhook
-    hunt worker          a Celery worker (start several, on one machine or many)
-    hunt watch           register this repository (and the GitHub name its pushes arrive as)
-    hunt forget          take this repository out of the dashboard and the review memory (files and commits stay)
-    hunt auto on         review in the background after every `hunt commit`
-    hunt doctor          check every part (database, Redis, workers, local model) and say what to fix
-    hunt selftest        build a throw-away project and prove the whole program works on this computer
-
-``commit``, ``status``, ``show`` and ``log --reviews`` use the same checks, so the Git commands and the review are one flow.
-"""
-
 from __future__ import annotations
 
 import functools
@@ -28,7 +10,6 @@ from .settings import RemoteModelRefused, Settings
 
 
 def _guarded(func):
-    """Turn the two expected failures (a refused remote model, a missing optional package) into a plain message."""
     @functools.wraps(func)
     def run(args) -> int:
         try:
@@ -47,7 +28,6 @@ def _guarded(func):
 
 
 def register(add) -> None:
-    """Add the review commands to the one command table. ``add(name, func, help)`` is main.py's own helper."""
     def _add(name, func, help):
         return add(name, _guarded(func), help)
 
@@ -111,7 +91,6 @@ def register(add) -> None:
     p.add_argument("--keep", action="store_true", help="keep the temporary project and databases to look at")
 
 
-# ------------------------------------------------------------------ scan (no database)
 def _read_files(path: str, rev: str, worktree: bool) -> tuple[dict[str, bytes], str]:
     from . import indexer
     from .analysis import language_of
@@ -124,7 +103,7 @@ def _read_files(path: str, rev: str, worktree: bool) -> tuple[dict[str, bytes], 
             flat = repo.flatten_tree(commit.tree)
             return {p: repo.objects.read(sha)[1] for p, (mode, sha) in flat.items() if indexer.eligible(p, mode)}, f"commit {rev}"
         except Exception:
-            pass                                                     # no commits yet: look at the files on disk
+            pass                                                     # Empty repositories have no commit to scan.
     files = {}
     for here, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in indexer.SKIP_DIRS and not d.startswith(".")]
@@ -158,7 +137,6 @@ def cmd_scan(args) -> int:
     return 1 if (args.fail and found) else 0
 
 
-# ------------------------------------------------------------------ index / review / show / status
 def _repo_and_id():
     from .repo import Repository
     from . import indexer
@@ -189,7 +167,7 @@ def cmd_review(args) -> int:
             print(f"review started in the background (process {pid}); progress is written to {log}")
         return 0
     same = None
-    if not args.force:                                    # the same commit, nothing new: show that review, add no new run
+    if not args.force:
         pipeline.require_agent_packages()
         repo, repo_id = _repo_and_id()
         same = pipeline.already_reviewed(pipeline.get_runtime(settings).store, repo.work_tree, repo_id, args.rev)
@@ -210,7 +188,7 @@ def cmd_review(args) -> int:
         if not args.quiet and not args.json:
             print(f"\r  reviewed {done}/{total}", end="", flush=True)
     showing = not args.quiet and not args.json
-    row = pipeline.wait_for_run(info["run"], settings, progress=None if same else progress)   # a saved review: nothing is running
+    row = pipeline.wait_for_run(info["run"], settings, progress=None if same else progress)
     if showing and not same:
         print()
     rt = pipeline.get_runtime(settings)
@@ -270,14 +248,12 @@ def cmd_reviews(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------------ serve / worker / add / hook
 def cmd_serve(args) -> int:
     from .server import serve
     return serve(args.host, args.port)
 
 
 def redis_hint(settings: Settings) -> str:
-    """One clear sentence when Redis cannot be reached, or "" when it answers (so the worker does not start with 100 red errors)."""
     from . import pipeline
     if pipeline.broker_up(settings.redis_url, timeout=2.0):
         return ""
@@ -309,7 +285,7 @@ def cmd_watch(args) -> int:
 
 
 def cmd_forget(args) -> int:
-    """Remove a repository from the dashboard (its runs, reviews and memory). Nothing in the project folder is touched."""
+    # Forget dashboard data without touching project files.
     from . import indexer, pipeline
     from .repo import Repository
     store = pipeline.get_runtime().store
@@ -352,7 +328,6 @@ def cmd_auto(args) -> int:
     return 0
 
 
-# ------------------------------------------------------------------ doctor
 def _has(module: str) -> bool:
     try:
         return importlib.util.find_spec(module) is not None
@@ -398,14 +373,17 @@ def cmd_doctor(args) -> int:
     line(bool(workers), "Celery workers", ", ".join(workers) if workers else "none running", "hunt worker   (open a second terminal)")
     print(" Local model")
     try:
-        from .settings import ensure_local_url
-        ensure_local_url(s.ollama_url, s.allow_remote)
-        line(True, "address is local", s.ollama_url)
-        models = ollama_models(s.ollama_url)
-        line(models is not None, "Ollama", "answers" if models is not None else "does not answer", "install Ollama and run `ollama serve`; without it CodeHunter uses offline rules")
-        if models is not None:
-            line(has_model(models, s.chat_model), "review model", s.chat_model, f"ollama pull {s.chat_model}")
-            line(has_model(models, s.embed_model), "embedding model", s.embed_model, f"ollama pull {s.embed_model}")
+        from .settings import ensure_local_url, host_exists
+        if s.llm == "auto" and not host_exists(s.ollama_url):
+            line(False, "Ollama", "not running (reviews use the built-in rules)", "start Ollama only if you want a language model")
+        else:
+            ensure_local_url(s.ollama_url, s.allow_remote)
+            line(True, "address is local", s.ollama_url)
+            models = ollama_models(s.ollama_url)
+            line(models is not None, "Ollama", "answers" if models is not None else "does not answer", "install Ollama and run `ollama serve`; without it CodeHunter uses offline rules")
+            if models is not None:
+                line(has_model(models, s.chat_model), "review model", s.chat_model, f"ollama pull {s.chat_model}")
+                line(has_model(models, s.embed_model), "embedding model", s.embed_model, f"ollama pull {s.embed_model}")
     except RemoteModelRefused as exc:
         line(False, "address is local", str(exc))
     print(" Webhook")

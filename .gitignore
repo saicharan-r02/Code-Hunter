@@ -16,6 +16,6 @@ Thumbs.db
 node_modules/
 # hunt's own repository folder (real git would otherwise list it as untracked)
 .hunt/
-# CodeHunter's local database and the repos docker compose mounts
+# Local database and Docker-mounted repositories.
 .codehunter/
 /repos/

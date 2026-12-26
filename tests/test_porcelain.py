@@ -1,4 +1,3 @@
-"""Everyday commands, each cross-checked against real git."""
 
 import os
 import unittest
@@ -7,7 +6,6 @@ from helpers import GitTestCase
 
 
 class Mirror(GitTestCase):
-    """Two directories - one driven by codehunter, one by git - fed identical operations."""
 
     def setUp(self):
         super().setUp()
@@ -119,7 +117,6 @@ class BranchesAndCheckout(Mirror):
         self.assertEqual(self.git_out("symbolic-ref", "HEAD", cwd=self.a).strip(), "refs/heads/feature")
 
     def test_local_changes_survive_a_switch_when_untouched(self):
-        """Regression: an unstaged deletion/edit to a file the switch doesn't touch must carry over."""
         os.unlink(os.path.join(self.a, "only-main.txt"))
         self.write("scratch.txt", "untracked\n", cwd=self.a)
         self.pg("switch", "feature", cwd=self.a)
@@ -202,8 +199,7 @@ class UndoingThings(Mirror):
             self.pg("restore", "no-such-file", cwd=self.a)
 
     def test_real_git_notices_a_restored_file_however_close_the_timing(self):
-        """Real git compares whole seconds. A file restored from an old commit has the same size here, so if the index
-        kept the old file's times, git could call it unchanged (this failed one test run). The times must be forgotten."""
+        # Git's whole-second stat check can miss a restored same-size file.
         self.pg("restore", "--source=HEAD~1", "d", cwd=self.a)
         listed = self.git_out("ls-files", "--debug", "d/g.txt", cwd=self.a)
         self.assertIn("size: 0", listed)

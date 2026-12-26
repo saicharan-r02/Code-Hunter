@@ -1,4 +1,3 @@
-"""Messages name this tool (hunt), not Git, where a person reads them."""
 
 from __future__ import annotations
 

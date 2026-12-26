@@ -1,8 +1,3 @@
-"""Things that only go wrong on Windows, checked here by static scans and by simulating its settings.
-
-Windows turns "\\n" into "\\r\\n" in text files, has no executable bit and (usually) no symlinks.
-Real git copes by writing LF itself and by setting core.filemode=false / core.symlinks=false; so do we.
-"""
 
 import ast
 import glob
@@ -25,7 +20,6 @@ class StaticScans(GitTestCase):
                 yield path, ast.parse(f.read())
 
     def test_every_text_mode_write_pins_the_newline(self):
-        """open(..., "w") without newline="\\n" would write CRLF into HEAD, refs and config on Windows."""
         bad = []
         for path, tree in self.sources():
             for call in _calls(tree):
@@ -69,7 +63,6 @@ class StaticScans(GitTestCase):
 
 
 class UnsafeNames(GitTestCase):
-    """A hostile repository must not be able to write into .git, however Windows spells it."""
 
     def test_names_that_windows_treats_as_dot_git_are_refused(self):
         from codehunter.errors import GitError
@@ -84,7 +77,6 @@ class UnsafeNames(GitTestCase):
 
 
 class SimulatedWindows(Twin):
-    """Both tools run with core.filemode=false and core.symlinks=false: a clone-like checkout must be clean."""
 
     def setUp(self):
         super().setUp()
@@ -94,21 +86,18 @@ class SimulatedWindows(Twin):
                     self.git("config", f"core.{key}", "false", cwd=repo)
 
     def build_source(self):
-        """A repository (made with real git on a POSIX filesystem) holding an executable and a symlink."""
         src = self.real_repo("source")
         self.write("run.sh", "#!/bin/sh\necho hi\n", cwd=src)
         self.write("plain.txt", "hello\n", cwd=src)
         os.symlink("plain.txt", os.path.join(src, "link"))
         self.git("add", ".", cwd=src)
-        # Say "executable" to git itself: on a real Windows disk there is no executable bit for os.chmod to set,
-        # and this test must hold on Windows too.
+        # Set Git's executable mode because Windows does not expose it through chmod.
         self.git("update-index", "--chmod=+x", "run.sh", cwd=src)
         self.tick()
         self.git("commit", "-qm", "source", cwd=src)
         return src
 
     def checkout_into(self, tool, repo, src):
-        """Copy the commit into `repo`'s object store through git's own plumbing, then check it out with `tool`."""
         pack = self.git("pack-objects", "--stdout", "--revs", cwd=src, input=b"HEAD\n").stdout
         self.git("index-pack", "--stdin", "--fix-thin", cwd=repo, input=pack)
         head = self.git("rev-parse", "HEAD", cwd=src).stdout.decode().strip()
@@ -125,7 +114,7 @@ class SimulatedWindows(Twin):
             self.assertEqual(self.seen(self.a, *args), self.seen(self.b, *args), " ".join(args))
         self.assertIn("100755", self.seen(self.a, "ls-files", "-s"))
         self.assertIn("120000", self.seen(self.a, "ls-files", "-s"))
-        # without symlink support the link is an ordinary file holding the target path (as in git)
+        # Git stores the link target as a regular file when symlinks are unavailable.
         self.assertFalse(os.path.islink(os.path.join(self.a, "link")))
         self.assertEqual(self.slurp(os.path.join(self.a, "link")), "plain.txt")
 
@@ -153,7 +142,6 @@ class SimulatedWindows(Twin):
 
 
 class SymlinkFallback(GitTestCase):
-    """core.symlinks says yes but the OS refuses (Windows without the privilege): fall back to a plain file."""
 
     def test_refused_symlink_becomes_a_file_holding_the_target(self):
         from unittest import mock
@@ -169,7 +157,6 @@ class SymlinkFallback(GitTestCase):
 
 
 class ScriptMode(GitTestCase):
-    """`python codehunter\\main.py ...` (how people on Windows naturally run it) must work from any folder."""
 
     def run_main(self, *argv, cwd, flags=()):
         import subprocess
@@ -183,7 +170,7 @@ class ScriptMode(GitTestCase):
             self.assertIn(b"hunt version", proc.stdout)
 
     def test_runs_from_inside_the_package_folder_without_shadowing_the_standard_library(self):
-        # codehunter/ contains bisect.py, config.py, index.py ... which must not replace the real modules
+        # Package modules can shadow standard-library names without import isolation.
         proc = self.run_main("--version", cwd=os.path.join(ROOT, "codehunter"))
         self.assertEqual(proc.returncode, 0, proc.stderr)
 

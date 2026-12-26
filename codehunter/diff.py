@@ -1,5 +1,3 @@
-"""Unified diffs in git's ``diff --git`` format."""
-
 from __future__ import annotations
 
 import difflib
@@ -9,7 +7,6 @@ ZERO = "0" * 7
 
 
 class Version:
-    """One side of a diff: a mode, an object id and lazily loaded content."""
 
     def __init__(self, mode: str, sha: str, loader: Callable[[], bytes]):
         self.mode = mode
@@ -29,11 +26,11 @@ def is_binary(data: bytes) -> bool:
 
 
 def split_lines(text: str) -> list[str]:
-    """Split on '\\n' only (str.splitlines also splits on \\r, \\x0b, ...)."""
+    # Git treats only newline as a line separator.
     parts = text.split("\n")
     lines = [p + "\n" for p in parts[:-1]]
     if parts[-1]:
-        lines.append(parts[-1])   # final line without a newline
+        lines.append(parts[-1])
     return lines
 
 
@@ -42,7 +39,6 @@ def _decode(data: bytes) -> str:
 
 
 def diff_file(path: str, old: Version | None, new: Version | None) -> str:
-    """Render the diff for one path. ``old``/``new`` are None when absent."""
     out = [f"diff --git a/{path} b/{path}\n"]
     old_sha = old.sha[:7] if old else ZERO
     new_sha = new.sha[:7] if new else ZERO
@@ -56,7 +52,7 @@ def diff_file(path: str, old: Version | None, new: Version | None) -> str:
 
     same_content = old is not None and new is not None and old.sha == new.sha
     if same_content:
-        return "".join(out)   # pure mode change: no index line, no hunks
+        return "".join(out)
 
     mode_note = f" {new.mode}" if (old and new and old.mode == new.mode) else ""
     out.append(f"index {old_sha}..{new_sha}{mode_note}\n")
@@ -74,21 +70,20 @@ def diff_file(path: str, old: Version | None, new: Version | None) -> str:
     b_lines = split_lines(_decode(new_data))
     body = list(difflib.unified_diff(a_lines, b_lines, a_name, b_name, n=3, lineterm="\n"))
     if not body:
-        return "".join(out)   # e.g. both sides empty
-    out.append(body[0])       # '--- a/path'
-    out.append(body[1])       # '+++ b/path'
+        return "".join(out)
+    out.append(body[0])
+    out.append(body[1])
     for line in body[2:]:
         if line.startswith("@@"):
             out.append(line)
         elif line.endswith("\n"):
             out.append(line)
-        else:                 # last line of a file with no trailing newline
+        else:
             out.append(line + "\n\\ No newline at end of file\n")
     return "".join(out)
 
 
 def diff_maps(old: dict[str, Version], new: dict[str, Version]) -> Iterator[str]:
-    """Diff two {path: Version} snapshots, yielding one chunk per changed path."""
     for path in sorted(old.keys() | new.keys()):
         a, b = old.get(path), new.get(path)
         if a and b and a.sha == b.sha and a.mode == b.mode:
@@ -97,7 +92,6 @@ def diff_maps(old: dict[str, Version], new: dict[str, Version]) -> Iterator[str]
 
 
 def count_changes(old: Version | None, new: Version | None) -> tuple[int, int, bool]:
-    """(inserted lines, deleted lines, is_binary) between two versions of a file."""
     a = old.data if old else b""
     b = new.data if new else b""
     if is_binary(a) or is_binary(b):
@@ -114,7 +108,6 @@ def count_changes(old: Version | None, new: Version | None) -> tuple[int, int, b
 
 
 def stat_lines(rows: list[tuple[str, int, int, bool]], width: int = 80) -> list[str]:
-    """Render `git diff --stat` output (per-file bars plus the summary line)."""
     if not rows:
         return []
     name_w = max(len(p) for p, *_ in rows)
@@ -127,7 +120,7 @@ def stat_lines(rows: list[tuple[str, int, int, bool]], width: int = 80) -> list[
             lines.append(f" {path.ljust(name_w)} | Bin")
             continue
         total = ins + dels
-        if max_change > graph_w:             # same linear scaling git uses
+        if max_change > graph_w:             # Match Git's proportional diffstat scaling.
             ins = 1 + ins * (graph_w - 1) // max_change if ins else 0
             dels = 1 + dels * (graph_w - 1) // max_change if dels else 0
         lines.append(f" {path.ljust(name_w)} | {str(total).rjust(num_w)} "

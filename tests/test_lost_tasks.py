@@ -1,8 +1,3 @@
-"""A task that Redis hands to a worker and then loses (the worker was killed in the moment between the two) is sent again.
-
-These tests need no Redis: the guard is given a stand-in for "does Redis hold anything?" and for "send this task".
-tests/test_celery.py runs the same thing against a real Redis and real worker processes.
-"""
 
 import os
 import shutil

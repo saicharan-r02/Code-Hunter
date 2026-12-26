@@ -1,4 +1,3 @@
-"""The CodeCrafters stages (init .. commit-tree), cross-checked against git."""
 
 import os
 import unittest
@@ -72,7 +71,6 @@ class BlobTests(GitTestCase):
             with self.subTest(name):
                 path = self.write(f"{name}.bin", content)
                 sha = self.git_out("hash-object", "-w", path).strip()
-                # -p must emit the exact bytes: no trailing newline added
                 self.assertEqual(self.pg("cat-file", "-p", sha).stdout, content)
                 self.assertEqual(self.pg_out("cat-file", "-t", sha).strip(), "blob")
                 self.assertEqual(self.pg_out("cat-file", "-s", sha).strip(), str(len(content)))
@@ -92,7 +90,7 @@ class TreeTests(GitTestCase):
         self.write("test_file_1.txt", "hello world\n")
         self.write("test_dir_1/test_file_2.txt", "hello world\n")
         self.write("test_dir_2/test_file_3.txt", "hello world\n")
-        # Sorting trap: git orders directories as 'name/', so 'foo.txt' < 'foo' < 'foo0'
+        # Git sorts directories as though their names end in '/'.
         self.write("foo.txt", "dot\n")
         self.write("foo/inner.txt", "dir\n")
         self.write("foo0", "zero\n")
@@ -141,7 +139,7 @@ class CommitTreeTests(GitTestCase):
         self.work = self.pg_repo()
         self.write("a.txt", "one\n")
         tree = self.pg_out("write-tree").strip()
-        # same inputs + same fixed dates => the commit id must be identical
+        # Fixed inputs and dates must produce identical commit ids.
         mine = self.pg_out("commit-tree", tree, "-m", "Initial commit").strip()
         theirs = self.git_out("commit-tree", tree, "-m", "Initial commit").strip()
         self.assertEqual(mine, theirs)

@@ -1,5 +1,3 @@
-"""Splitting source files into pieces worth remembering (the unit the vector memory stores and searches)."""
-
 from __future__ import annotations
 
 import ast
@@ -13,9 +11,9 @@ STRIDE = 20
 
 @dataclass
 class Chunk:
-    kind: str          # function | method | class | block
+    kind: str
     name: str
-    start: int         # 1-based, inclusive
+    start: int         # 1-based, inclusive.
     end: int
     text: str
 
@@ -63,7 +61,6 @@ def _python_chunks(text: str) -> list[Chunk] | None:
 
 
 def chunk_file(path: str, text: str) -> list[Chunk]:
-    """Functions and methods for Python; overlapping 40-line windows for everything else."""
     if path.endswith(".py"):
         chunks = _python_chunks(text)
         if chunks is not None:

@@ -1,11 +1,3 @@
-""".gitignore matching.
-
-Supports: comments, blank lines, negation (``!``), directory-only patterns
-(trailing ``/``), anchoring (a ``/`` anywhere but the end), ``*``, ``?``,
-``[...]`` classes, ``**`` in all three positions, backslash escapes, and
-nested ``.gitignore`` files. The last matching pattern wins, and a file can't be
-re-included once a parent directory is excluded - same as git.
-"""
 
 from __future__ import annotations
 
@@ -23,14 +15,14 @@ def _glob_to_regex(pattern: str) -> str:
                 j = i + 2
                 at_start = i == 0 or pattern[i - 1] == "/"
                 if at_start and j < n and pattern[j] == "/":
-                    out.append("(?:.*/)?")          # '**/x' matches x at any depth
+                    out.append("(?:.*/)?")          # Match at any depth.
                     i = j + 1
                     continue
                 if at_start and j == n:
-                    out.append(".*")                # trailing '/**'
+                    out.append(".*")                # Match every descendant.
                     i = j
                     continue
-                out.append("[^/]*")                 # '**' glued to text acts like '*'
+                out.append("[^/]*")                 # Embedded ** acts like *.
                 i = j
                 continue
             out.append("[^/]*")
@@ -45,7 +37,7 @@ def _glob_to_regex(pattern: str) -> str:
             while j < n and pattern[j] != "]":
                 j += 1
             if j >= n:
-                out.append(re.escape(c))            # no closing bracket: literal
+                out.append(re.escape(c))            # Treat an unmatched [ literally.
             else:
                 body = pattern[i + 1:j]
                 if body and body[0] in "!^":
@@ -85,10 +77,10 @@ def _parse(text: str) -> list[_Rule]:
     rules = []
     for line in text.split("\n"):
         line = line.rstrip("\r")
-        if line.endswith("\\ "):          # an escaped trailing space is kept
+        if line.endswith("\\ "):          # Preserve escaped trailing spaces.
             line = line[:-2] + " "
         else:
-            line = line.rstrip(" ")       # unescaped trailing spaces are ignored
+            line = line.rstrip(" ")
         if not line or line.startswith("#"):
             continue
         if line.startswith("\\#") or line.startswith("\\!"):
@@ -107,8 +99,7 @@ class Ignore:
 
     def _rules(self, rel_dir: str) -> list[_Rule]:
         if rel_dir not in self._cache:
-            # .gitignore is an ordinary project file that most tools respect, so it is read. .huntignore is hunt's
-            # own list and comes last, so its lines win (it can even un-ignore with "!name").
+            # .huntignore comes last so its rules can override .gitignore.
             rules: list[_Rule] = []
             for name in (".gitignore", ".huntignore"):
                 try:
@@ -120,10 +111,9 @@ class Ignore:
         return self._cache[rel_dir]
 
     def _excluded_here(self, rel: str, is_dir: bool) -> bool:
-        """Does a rule match this exact path? (parents not considered)."""
         result = False
         parts = rel.split("/")
-        for depth in range(len(parts)):          # root .gitignore first, deepest last
+        for depth in range(len(parts)):
             base = "/".join(parts[:depth])
             sub = "/".join(parts[depth:])
             for rule in self._rules(base):

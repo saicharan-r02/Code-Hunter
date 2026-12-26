@@ -1,4 +1,3 @@
-"""The reflog must be written in git's format: real git reads ours, we read git's."""
 
 import os
 

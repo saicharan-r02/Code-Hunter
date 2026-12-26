@@ -1,0 +1,83 @@
+x-hunter: &hunter
+  build: .
+  image: codehunter:3.0
+  restart: unless-stopped
+  environment: &hunter-env
+    CODEHUNTER_DATABASE_URL: postgresql://hunter:${POSTGRES_PASSWORD:-hunter}@postgres:5432/codehunter
+    CODEHUNTER_REDIS_URL: redis://redis:6379/0
+    CODEHUNTER_LLM: offline
+    CODEHUNTER_EMBEDDINGS: hash
+    CODEHUNTER_ACCOUNTS: "1"
+    CODEHUNTER_TRUST_PROXY: "1"          # Trust the visitor address forwarded by Caddy.
+    # Require an invite code so account creation stays controlled on a public server.
+    CODEHUNTER_SIGNUP_CODE: ${CODEHUNTER_SIGNUP_CODE:?write a long invite code after CODEHUNTER_SIGNUP_CODE= in .env}
+  volumes:
+    - ./repos:/repos
+    - hunterdata:/data
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hunter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hunter}
+      POSTGRES_DB: codehunter
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hunter -d codehunter"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  codehunter:
+    <<: *hunter
+    command: ["serve", "--host", "0.0.0.0", "--port", "8765"]
+
+  worker:
+    <<: *hunter
+    command: ["worker"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; from codehunter.celery_app import app; sys.exit(0 if app.control.inspect(timeout=5).ping() else 1)"]
+      interval: 30s
+      timeout: 20s
+      start_period: 30s
+      retries: 3
+    environment:
+      <<: *hunter-env
+      CODEHUNTER_VISIBILITY_TIMEOUT: "900"
+
+  # Caddy terminates HTTPS; it is the only service exposed publicly.
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${CODEHUNTER_DOMAIN:?write your domain after CODEHUNTER_DOMAIN= in .env} --to codehunter:8765
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddydata:/data
+    depends_on:
+      - codehunter
+
+volumes:
+  pgdata:
+  redisdata:
+  hunterdata:
+  caddydata:

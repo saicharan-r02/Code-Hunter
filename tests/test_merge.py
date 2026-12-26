@@ -1,4 +1,3 @@
-"""merge: the three-way engine and the full command, cross-checked against git."""
 
 import os
 import random
@@ -72,12 +71,10 @@ class MergeCommand(GitTestCase):
         self.pg("switch", "main")
 
     def twin(self):
-        """A real-git copy of the repo in its current state, to run the same merge on."""
         copy = os.path.join(self.tmp, "twin")
         subprocess.run(["cp", "-a", self.work, copy], check=True)
         return copy
 
-    # ------------------------------------------------------------------
     def test_clean_merge_creates_the_same_commit_as_git(self):
         self.write("a.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\n")
         self.commit("main edit")
@@ -108,10 +105,8 @@ class MergeCommand(GitTestCase):
                              self.slurp(os.path.join(twin, name)), name)
         self.assertEqual(self.pg_out("status", "-s"), self.git_out("status", "-s"))
 
-        # can't commit until resolved
         blocked = self.pg("commit", "-m", "too early", check=False)
         self.assertNotEqual(blocked.returncode, 0)
-        # resolve: keep a merged d.txt, accept the deletion of gone.txt
         self.write("d.txt", "resolved\n")
         self.pg("add", "d.txt")
         self.pg("rm", "-f", "gone.txt")
@@ -153,17 +148,16 @@ class MergeCommand(GitTestCase):
         self.assertEqual(len(self.git_out("log", "--format=%P", "-1").split()), 2)
 
     def test_merge_refuses_to_clobber_uncommitted_work_but_allows_unrelated_edits(self):
-        self.write("gone.txt", "main side\n")           # main diverges on a *different* file...
+        self.write("gone.txt", "main side\n")
         self.commit("main")
-        self.on_topic(lambda: (self.write("d.txt", "topic\n"), self.commit("topic")))   # ...so merge is clean
+        self.on_topic(lambda: (self.write("d.txt", "topic\n"), self.commit("topic")))
         self.write("d.txt", "my local edit\n")
         proc = self.pg("merge", "topic", check=False)
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(self.slurp(os.path.join(self.work, "d.txt")), "my local edit\n")
         self.assertNotIn("MERGE_HEAD", os.listdir(self.git_dir_of()))
         self.pg("restore", "d.txt")
-        self.write("a.txt", "an unrelated local edit\n")      # file the merge doesn't touch
-        # unstaged edits to files the merge doesn't touch are fine:
+        self.write("a.txt", "an unrelated local edit\n")
         self.pg("merge", "topic", "-m", "ok")
         self.assertEqual(self.slurp(os.path.join(self.work, "a.txt")), "an unrelated local edit\n")
 

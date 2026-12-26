@@ -1,10 +1,3 @@
-"""The staging area: ``.hunt/index`` (format version 2, read also for 3).
-
-Layout: ``DIRC`` + version + entry count, then one record per file sorted by
-path, then optional extensions, then a SHA-1 of everything before it. Each
-record is 62 fixed bytes (ten 32-bit stat fields, 20-byte object id, 16-bit
-flags) + the path + 1-8 NUL bytes padding the record to a multiple of 8.
-"""
 
 from __future__ import annotations
 
@@ -17,7 +10,7 @@ from dataclasses import dataclass, field
 from .errors import GitError
 from .trace import explain
 
-_FIXED = struct.Struct(">10I20sH")  # 62 bytes
+_FIXED = struct.Struct(">10I20sH")
 _MASK = 0xFFFFFFFF
 
 
@@ -25,7 +18,7 @@ _MASK = 0xFFFFFFFF
 class IndexEntry:
     path: str
     sha: str
-    mode: int            # e.g. 0o100644
+    mode: int
     size: int = 0
     ctime_s: int = 0
     ctime_ns: int = 0
@@ -59,7 +52,6 @@ class IndexEntry:
 
 
 def mode_from_stat(st: os.stat_result) -> int:
-    """The mode git would record for a working-tree file."""
     if stat.S_ISLNK(st.st_mode):
         return 0o120000
     return 0o100755 if st.st_mode & 0o100 else 0o100644
@@ -68,12 +60,10 @@ def mode_from_stat(st: os.stat_result) -> int:
 @dataclass
 class Index:
     entries: dict[str, IndexEntry] = field(default_factory=dict)
-    mtime_ns: int = 0  # mtime of the index file; used for the "racy git" check
-    # Unresolved merge conflicts: path -> {1: base, 2: ours, 3: theirs} (any may be absent).
-    # Kept apart from `entries` so every stage-0 code path keeps seeing a clean map.
+    mtime_ns: int = 0
+    # Keep conflict stages separate so normal index lookups see only stage 0.
     conflicts: dict[str, dict[int, IndexEntry]] = field(default_factory=dict)
 
-    # ------------------------------------------------------------- reading
     @classmethod
     def read(cls, path: str) -> "Index":
         try:
@@ -97,11 +87,11 @@ class Index:
             (c_s, c_ns, m_s, m_ns, dev, ino, mode, uid, gid, size,
              sha, flags) = _FIXED.unpack_from(data, pos)
             fixed = _FIXED.size
-            if version >= 3 and flags & 0x4000:  # extended flags
+            if version >= 3 and flags & 0x4000:
                 fixed += 2
             name_len = flags & 0x0FFF
             name_start = pos + fixed
-            if name_len == 0x0FFF:  # long name: scan for the terminator
+            if name_len == 0x0FFF:
                 name_end = data.index(b"\0", name_start)
             else:
                 name_end = name_start + name_len
@@ -113,11 +103,9 @@ class Index:
             else:
                 entries[path_str] = entry
             pos += (fixed + (name_end - name_start) + 8) // 8 * 8
-        # Anything between `pos` and the trailer is extensions (TREE, REUC, ...).
-        # They are caches that git rebuilds, so dropping them is safe.
+        # Git rebuilds optional index extensions, so they can be dropped.
         return cls(entries, mtime_ns, conflicts)
 
-    # ------------------------------------------------------------- writing
     def serialize(self) -> bytes:
         everything = list(self.entries.values())
         for stages in self.conflicts.values():
@@ -144,26 +132,22 @@ class Index:
         explain(f"wrote the staging area ({os.path.basename(os.path.dirname(path))}/index) with {len(self.entries)} entries"
                 + (f" and {len(self.conflicts)} unresolved conflict(s)" if self.conflicts else ""))
 
-    # ------------------------------------------------------------ helpers
     def add(self, entry: IndexEntry) -> None:
-        """Insert an entry, resolving file/directory conflicts like git does:
-        adding 'a/b' evicts a file 'a'; adding file 'a' evicts everything in 'a/'."""
+        # Match Git's file/directory conflict replacement.
         parts = entry.path.split("/")
         for i in range(1, len(parts)):
             self.entries.pop("/".join(parts[:i]), None)
         prefix = entry.path + "/"
         for p in [p for p in self.entries if p.startswith(prefix)]:
             del self.entries[p]
-        self.conflicts.pop(entry.path, None)     # staging a file resolves its conflict
+        self.conflicts.pop(entry.path, None)
         self.entries[entry.path] = entry
 
     def remove(self, path: str) -> None:
-        """Forget a path entirely (stage 0 and any conflict stages)."""
         self.entries.pop(path, None)
         self.conflicts.pop(path, None)
 
     def flat(self) -> dict[str, tuple[str, str]]:
-        """path -> (mode string, sha), the same shape a flattened tree has."""
         return {p: (e.mode_str, e.sha) for p, e in self.entries.items()}
 
     def tracked_dirs(self) -> set[str]:

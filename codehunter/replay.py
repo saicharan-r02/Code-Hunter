@@ -1,10 +1,3 @@
-"""cherry-pick, revert and rebase: replay changes with the three-way merge engine.
-
-All three share one idea: to "re-apply commit C on top of HEAD", merge with
-    base = C's parent,  ours = HEAD,  theirs = C.
-(Revert swaps base and theirs.)  A multi-step operation that stops on a conflict keeps its
-to-do list in .hunt/codehunter-sequencer/state.json so --continue / --skip / --abort can resume.
-"""
 
 from __future__ import annotations
 
@@ -23,7 +16,6 @@ from .workflow import _clear_merge_state, _three_way, apply_merge_result
 STATE_DIR = "codehunter-sequencer"
 
 
-# ---------------------------------------------------------------- helpers
 def _state_path(repo: Repository) -> str:
     return os.path.join(repo.git_dir, STATE_DIR, "state.json")
 
@@ -52,7 +44,6 @@ def _write(repo: Repository, name: str, text: str) -> None:
 
 
 def _expand_revs(repo: Repository, specs: list[str]) -> list[str]:
-    """['A', 'B..C'] -> commit ids, oldest first within each range."""
     shas: list[str] = []
     for spec in specs:
         if ".." in spec:
@@ -83,9 +74,7 @@ def _revert_message(c, sha: str) -> str:
     return f"{head}\n\nThis reverts commit {sha}.\n"
 
 
-# -------------------------------------------------------------- one replay
 def _replay(repo: Repository, sha: str, reverse: bool, verb: str):
-    """Merge one commit's change into HEAD (working tree + index). Returns the conflicts."""
     c = repo.read_commit(sha)
     if len(c.parents) > 1:
         raise GitError(f"commit {sha} is a merge but no -m option was given.")
@@ -102,7 +91,6 @@ def _replay(repo: Repository, sha: str, reverse: bool, verb: str):
 
 def _commit_result(repo: Repository, message: str, author: str | None, log: str,
                    show: bool) -> str | None:
-    """Commit the index on top of HEAD. Returns the new sha, or None if it changes nothing."""
     index = repo.load_index()
     head = repo.head_sha()
     base_flat, flat = repo.head_flat(), index.flat()
@@ -128,9 +116,7 @@ def _announce_conflicts(repo: Repository, conflicts: dict, sha: str, label: str)
     err(f"error: could not apply {short(sha)}... {repo.read_commit(sha).subject}")
 
 
-# ------------------------------------------------------ the shared engine
 def _run(repo: Repository, state: dict) -> int:
-    """Work through state['todo'] until done or a conflict stops us."""
     kind = state["kind"]
     while state["todo"]:
         sha = state["todo"][0]
@@ -262,7 +248,6 @@ def _guard_no_operation(repo: Repository) -> None:
         raise GitError("you are in the middle of a merge; finish it first")
 
 
-# ------------------------------------------------------------- commands
 def _pick_or_revert(args, kind: str) -> int:
     repo = open_repo()
     if args.abort:
@@ -342,7 +327,7 @@ def cmd_rebase(args) -> int:
     if not args.onto and upstream in ancestors(repo, head) and not args.force:
         out(f"Current branch {label} is up to date.")
         return 0
-    if not args.onto and head in ancestors(repo, upstream):          # nothing of ours to replay
+    if not args.onto and head in ancestors(repo, upstream):
         _switch_to(repo, onto, None, log=False)
         state = {"kind": "rebase", "todo": [], "branch": ref, "orig": head, "onto": onto}
         repo.log_head_move(head, onto, f"rebase (start): checkout {upstream_name}")

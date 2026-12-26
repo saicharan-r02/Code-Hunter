@@ -1,4 +1,3 @@
-"""codehunter runs <repository folder>/hooks/post-commit after a commit, like git does."""
 
 import os
 import stat
